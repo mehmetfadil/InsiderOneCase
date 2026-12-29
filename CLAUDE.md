@@ -105,6 +105,7 @@ Sending:
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
 - At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
 - Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
+- A phone number is unique per user, like the email, and stored as `+90` and 10 digits.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
 - The mock provider sometimes returns errors, delays and 429 responses.

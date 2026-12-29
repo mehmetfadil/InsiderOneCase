@@ -58,15 +58,15 @@ These are design decisions, written before the implementation. The README will s
 
 ## 6. No double sending
 
-**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved.
+**Decision:** "The same message" means the same campaign, channel and person. A person is a user record, so a phone number is unique per user, like the email, and is stored as `+90` followed by 10 digits. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved.
 
-**Why:** In both cases `delivery` cannot know whether the message was accepted.
+**Why:** In both cases `delivery` cannot know whether the message was accepted. Without a unique phone number, one number could get the same campaign SMS twice.
 
 **Alternatives:**
 - Do not retry when the outcome is unknown. This avoids duplicates, but a message the provider never accepted would be lost.
 - Keep the mock provider's accepted keys in memory only. A restart would lose them.
 
-**Trade-off:** The guarantee relies on the provider supporting idempotency keys. A provider without them could not give it.
+**Trade-off:** The guarantee relies on the provider supporting idempotency keys. A provider without them could not give it. Two users cannot share a phone number, and only `+90` numbers can be stored.
 
 ## 7. Consent withdrawn after approval
 
