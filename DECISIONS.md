@@ -217,3 +217,11 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 **Why:** The app is only the bridge, so the marketer must get Claude's response in full.
 
 **Trade-off:** The backend cannot shorten or tidy an answer before the marketer sees it.
+
+## 19. Currency
+
+**Decision:** Turkish lira only for now. The project owner may change this later.
+
+**Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
+
+**Trade-off:** Amounts in another currency are not supported.

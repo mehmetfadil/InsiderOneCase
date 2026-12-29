@@ -93,6 +93,7 @@ Masking:
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
+- Amounts are in Turkish lira only.
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
