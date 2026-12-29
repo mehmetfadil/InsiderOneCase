@@ -137,3 +137,21 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 **Alternative:** Publish directly after saving. Rejected: a crash between the two steps would lose the event.
 
 **Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. In `tracking`, each message status carries a version number and only a newer one is accepted, so a repeated or late event changes nothing.
+
+## 13. Two Claude calls with structured output
+
+**Decision:** Claude returns only JSON following a schema (Claude API structured outputs) and never SQL. The backend validates the JSON and builds parameterized SQL itself. The segment is requested first and validated; the content is a second call, streamed. It is shown as a draft, and approval stays disabled until it is fully validated. A partly received token is never shown. The model is Claude Sonnet 5.6 (`claude-sonnet-5-6`), changeable through an environment variable.
+
+**Why:** The API enforces the structure but not string lengths, so the 160 and 80 limits and all other checks stay in the backend.
+
+**Trade-off:** Two calls per generation, and the streamed draft can still fail validation.
+
+## 14. When a Claude call fails
+
+**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. If the Claude API is unreachable while a key is set, an error is shown; the app never switches silently to the mock LLM.
+
+**Why:** The retry schedule is the project owner's choice. Silently switching would make fake content look real.
+
+**Alternatives:** 2 quick retries; falling back to the mock LLM.
+
+**Trade-off:** The waits alone add up to 16 min 11 s, so the marketer can wait a long time for the final error.

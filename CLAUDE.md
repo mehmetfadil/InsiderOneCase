@@ -45,8 +45,12 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 ## Product requirements
 
 AI:
-- Claude's output is structured JSON and is validated in the backend.
+- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL. The backend validates it, including string lengths, and builds parameterized SQL itself.
 - Never execute LLM output as SQL.
+- Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
+- Model: `claude-sonnet-5-6`, changeable through an environment variable.
+- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button.
+- If the Claude API is unreachable while a key is set, show an error. Never fall back silently to the mock LLM.
 - Treat the brief as untrusted input (prompt injection).
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
