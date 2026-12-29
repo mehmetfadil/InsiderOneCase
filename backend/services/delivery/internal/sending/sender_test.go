@@ -491,3 +491,15 @@ func TestShutdownStoresTheRunningAttempt(t *testing.T) {
 	<-done
 	expect(t, db, "sent", "", 1)
 }
+
+func TestUnreachableProviderDoesNotHoldRequestsBack(t *testing.T) {
+	// No machine has an address of this network, so nothing answers.
+	s := newSender(nil, "http://192.0.2.1:8080")
+	began := time.Now()
+	if r := s.send(message{}); r.Status != "" || r.Unknown {
+		t.Errorf("got %+v, want a retry with a known outcome", r)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("gave up after %s, which would let requests pile up", took)
+	}
+}

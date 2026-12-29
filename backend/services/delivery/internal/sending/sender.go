@@ -38,6 +38,7 @@ const (
 	settleWait   = time.Second
 	errorWait    = time.Second
 	beginTimeout = time.Second
+	dialTimeout  = 100 * time.Millisecond
 
 	consentChecks = 3
 
@@ -71,6 +72,9 @@ func New(db *pgxpool.Pool, baseURL string, retryDelays []time.Duration) *Sender 
 	const timeout = 5 * time.Second
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 2 * maxInFlight
+	// While the provider is unreachable, a long wait for the connection would let
+	// the requests of many slots arrive together once it is back.
+	transport.DialContext = (&net.Dialer{Timeout: dialTimeout}).DialContext
 	return &Sender{
 		db: db,
 		client: &http.Client{
