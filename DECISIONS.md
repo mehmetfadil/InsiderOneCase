@@ -72,7 +72,7 @@ These are design decisions, written before the implementation. The README will s
 
 **Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
 
-The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` waits briefly and checks again, and if there is still no record the message is recorded as skipped.
+The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` checks 3 times, 5 seconds apart, and if there is still no record the message is recorded as skipped.
 
 **Why:** A withdrawal after approval must be respected, and `delivery` cannot call `composer`.
 
@@ -80,13 +80,13 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
 
-**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives later than the brief wait. Both will be listed in the README limitations.
+**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. Both will be listed in the README limitations.
 
 ## 8. Character limits apply after personalization
 
 **Decision:** The 160 (SMS) and 80 (email subject) limits apply to the text after variables such as `{{first_name}}` are filled in.
 
-If anyone's SMS or email subject exceeds the limit once their name is filled in, the approval screen lists those people and shows each one's message in its filled-in form. Approval is not possible while anyone is over the limit, and the backend enforces this too, not only the UI. When the marketer shortens the text, it is checked again.
+If anyone's SMS or email subject exceeds the limit once their name is filled in, the approval screen lists those people and shows each one's message in its filled-in form. Approval is not possible while anyone is over the limit, and the backend enforces this too, not only the UI. When the marketer shortens the text, it is checked again. The list contains only people who have consented to that channel.
 
 **Why:** That is the text the recipient gets. A limit that holds for "Ali" may not hold for "Mehmet", so the marketer must see this and resolve it in the UI.
 

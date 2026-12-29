@@ -52,14 +52,14 @@ AI:
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
-- While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages. Check again when the text is shortened. Never skip them or cut the text.
+- While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Generated content is streamed to the UI.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
 - Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy right before each send.
-- Seeded users' consents reach `delivery` through the same consent queue. No record means no message: wait briefly, check again, then record it as skipped.
+- Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
 - At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
 - Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
