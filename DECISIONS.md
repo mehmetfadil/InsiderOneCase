@@ -144,6 +144,8 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Why:** The API makes the structure very likely but not certain, and does not enforce string lengths. The backend therefore checks the stop reason (refusal, token limit), the schema, the lengths and all other rules.
 
+**Alternative:** One call for both. Not chosen: the content would be written before the segment is validated.
+
 **Trade-off:** Two calls per generation, and the streamed draft can still fail validation.
 
 ## 14. When a Claude call fails
@@ -192,6 +194,6 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
 
-**Why:** HTML email would add security risk.
+**Alternative:** HTML email. Rejected: it would add security risk.
 
 **Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting.

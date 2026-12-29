@@ -45,13 +45,12 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 ## Product requirements
 
 AI:
-- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
-- Never execute LLM output as SQL.
+- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL, and its output is never executed as SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
 - Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
 - Model: `claude-sonnet-5-6`, changeable through an environment variable.
 - Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button.
 - If the Claude API is unreachable while a key is set, show an error. Never fall back silently to the mock LLM.
-- Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part. No separate screening call for now; test with attack examples.
+- Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
 - Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. On any other condition, stop and name it; never drop it silently.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
@@ -70,9 +69,8 @@ Content:
 - Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
-- Generated content is streamed to the UI.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
-- Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked before each send.
+- Approval locks the audience and texts: no editing or regeneration afterwards.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
