@@ -1,8 +1,5 @@
-GO_IMAGE := golang:1.27.5-trixie
-
-# Stops Git Bash on Windows from rewriting container paths such as /src.
-export MSYS_NO_PATHCONV := 1
+TEST_COMPOSE := docker compose -f docker-compose.test.yml
 
 .PHONY: test
-test: ## Vet and test the backend. Needs only Docker.
-	docker run --rm -v "$(CURDIR)/backend:/src:ro" -w /src $(GO_IMAGE) sh -c "go vet ./... && go test -race ./..."
+test: ## Vet and test the backend against real servers. Needs only Docker.
+	$(TEST_COMPOSE) run --rm tests && $(TEST_COMPOSE) down -v || ($(TEST_COMPOSE) down -v && exit 1)
