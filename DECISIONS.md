@@ -108,9 +108,9 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login. Before the approval endpoint is added, `composer` will accept only allowed `Host` headers.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login. `composer` and `tracking` will accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and will reject state-changing requests from another origin. Both checks come before the approval endpoint, and the existing consent endpoint needs them too.
 
-**Why:** It keeps the work on the core flow. The `Host` check is needed because, with no login, a malicious website could otherwise reach `composer` through the marketer's browser (DNS rebinding).
+**Why:** It keeps the work on the core flow. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
 
 **Alternatives:** An editable segment rule; user accounts.
 
