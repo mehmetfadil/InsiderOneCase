@@ -65,6 +65,7 @@ Sending:
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
 - The mock provider sometimes returns errors, delays and 429 responses.
+- The mock provider keeps accepted idempotency keys in a small file on a volume, so a restart does not cause a second send.
 
 Operations:
 - `make test` needs only Docker on the host and no API key.
