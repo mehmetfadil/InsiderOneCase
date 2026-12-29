@@ -29,16 +29,20 @@ const (
 	slotTolerance = 20 * time.Millisecond
 
 	claimSize = 10
+	// maxWaiting limits the messages per channel that wait for their slot, so a
+	// slow database does not get more work than it can do in time.
+	maxWaiting = 2 * claimSize
 	// maxInFlight limits the open requests per channel and replica when the
 	// provider is slow.
 	maxInFlight = 100
 	// claimAhead leaves time to reserve new slots before the last one is used.
-	claimAhead   = 50 * time.Millisecond
-	idleWait     = 100 * time.Millisecond
-	settleWait   = time.Second
-	errorWait    = time.Second
-	beginTimeout = time.Second
-	dialTimeout  = 100 * time.Millisecond
+	claimAhead  = 50 * time.Millisecond
+	idleWait    = 100 * time.Millisecond
+	busyWait    = 10 * time.Millisecond
+	missedWait  = 10 * time.Second // between warnings about missed slots
+	settleWait  = time.Second
+	errorWait   = time.Second
+	dialTimeout = 100 * time.Millisecond
 
 	consentChecks = 3
 
@@ -64,6 +68,7 @@ type Sender struct {
 	maxAge      time.Duration // from the first attempt
 	lease       time.Duration // how long a replica keeps a message it has taken
 	consentWait time.Duration
+	timing      *timing
 }
 
 // New creates a sender for the provider at baseURL. A message gets one attempt
@@ -89,6 +94,7 @@ func New(db *pgxpool.Pool, baseURL string, retryDelays []time.Duration) *Sender 
 		// Longer than an attempt can take, including storing its result.
 		lease:       timeout + databaseTimeout + 5*time.Second,
 		consentWait: 5 * time.Second,
+		timing:      newTiming(),
 	}
 }
 
@@ -102,8 +108,16 @@ func (s *Sender) Run(ctx context.Context) {
 	}
 	loops.Go(func() {
 		for sleep(ctx, settleWait) {
-			if err := s.settle(ctx); err != nil && ctx.Err() == nil {
+			if err := errors.Join(s.settle(ctx), s.readClock(ctx)); err != nil && ctx.Err() == nil {
 				slog.Error("settling messages failed", "error", err)
+			}
+		}
+	})
+	loops.Go(func() {
+		for sleep(ctx, missedWait) {
+			if n := s.timing.missed.Swap(0); n > 0 {
+				slog.Warn("send slots missed, the database or this replica is slow",
+					"slots", n, "lead", s.timing.leadTime().String())
 			}
 		}
 	})
@@ -115,14 +129,17 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 	var requests sync.WaitGroup
 	defer requests.Wait()
 	busy := make(chan struct{}, maxInFlight)
+	waiting := make(chan struct{}, maxWaiting)
 	wait := time.Duration(0)
 	for sleep(ctx, wait) {
-		wait = idleWait
-		free := maxInFlight - len(busy)
+		free := min(claimSize, maxInFlight-len(busy), maxWaiting-len(waiting))
 		if free == 0 {
+			wait = busyWait
 			continue
 		}
-		messages, err := s.claim(ctx, channel, min(claimSize, free))
+		// Enough for the answer to arrive and for the last check.
+		lead := s.timing.leadTime()
+		messages, err := s.claim(ctx, channel, free, 2*lead)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("taking messages failed", "channel", channel, "error", err)
@@ -130,15 +147,22 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 			wait = errorWait
 			continue
 		}
-		answered := time.Now()
+		wait = idleWait
 		for i, m := range messages {
-			if untilSlot := m.Wait - claimAhead; i == 0 || untilSlot > wait {
+			slot := s.timing.local(m.Slot)
+			if untilSlot := time.Until(slot) - claimAhead - 3*lead; i == 0 || untilSlot > wait {
 				wait = untilSlot
 			}
 			busy <- struct{}{}
+			waiting <- struct{}{}
 			requests.Go(func() {
 				defer func() { <-busy }()
-				if err := s.process(ctx, m, answered.Add(m.Wait)); err != nil {
+				ready, err := s.prepare(ctx, m, slot)
+				<-waiting
+				if ready {
+					err = s.record(m, s.send(m))
+				}
+				if err != nil {
 					// The message becomes due again when its lease ends.
 					slog.Error("processing a message failed", "id", m.ID, "error", err)
 				}
@@ -147,21 +171,27 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 	}
 }
 
-// process makes one attempt for a message at the time of its slot.
-func (s *Sender) process(ctx context.Context, m message, slot time.Time) error {
-	notSent := result{Unknown: m.OutcomeUnknown}
-	if !sleep(ctx, time.Until(slot)) {
-		return s.record(m, notSent, false)
+// prepare makes the last check just before the slot, so that its answer is there
+// in time, and then waits for the slot. If it returns false, the message must not
+// be sent now and has been given back.
+func (s *Sender) prepare(ctx context.Context, m message, slot time.Time) (ready bool, err error) {
+	if sleep(ctx, time.Until(slot)-s.timing.leadTime()) {
+		asked := time.Now()
+		// Not cancelled by a shutdown, which would leave open whether it happened.
+		ready, err = s.begin(context.WithoutCancel(ctx), m)
+		s.timing.tookToBegin(time.Since(asked))
+		if ready {
+			time.Sleep(time.Until(slot))
+		}
+		if time.Since(slot) > slotTolerance {
+			ready = false
+			s.timing.missed.Add(1)
+		}
 	}
-	// Not cancelled by a shutdown, which would leave open whether it happened.
-	sendBefore, ok, err := s.begin(context.WithoutCancel(ctx), m)
-	if err != nil {
-		return err
+	if ready {
+		return true, nil
 	}
-	if !ok || time.Now().After(sendBefore) {
-		return s.record(m, notSent, ok)
-	}
-	return s.record(m, s.send(m), true)
+	return false, errors.Join(err, s.record(m, result{NotSent: true}))
 }
 
 // send makes one request and never logs or returns what the message contains.

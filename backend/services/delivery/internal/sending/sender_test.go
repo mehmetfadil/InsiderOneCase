@@ -237,7 +237,7 @@ func TestSlotsAreNotUsedLateOrAfterAPause(t *testing.T) {
 	take := func() message {
 		t.Helper()
 		execute(t, db, `UPDATE messages SET next_attempt_at = now()`)
-		messages, err := s.claim(t.Context(), events.ChannelSMS, 1)
+		messages, err := s.claim(t.Context(), events.ChannelSMS, 1, 0)
 		if err != nil || len(messages) != 1 {
 			t.Fatalf("took %d messages, %v", len(messages), err)
 		}
@@ -245,7 +245,7 @@ func TestSlotsAreNotUsedLateOrAfterAPause(t *testing.T) {
 	}
 	begins := func(m message) bool {
 		t.Helper()
-		_, ok, err := s.begin(t.Context(), m)
+		ok, err := s.begin(t.Context(), m)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,14 +256,14 @@ func TestSlotsAreNotUsedLateOrAfterAPause(t *testing.T) {
 		t.Fatal("a slot cannot be used in time")
 	}
 	m := take()
-	time.Sleep(m.Wait + slotTolerance + 5*time.Millisecond)
+	time.Sleep(m.Slot.Sub(m.Now) + slotTolerance + 5*time.Millisecond)
 	if begins(m) {
 		t.Error("a slot was used late")
 	}
 
 	m = take()
 	noPause := time.Duration(0)
-	if err := s.record(message{Channel: events.ChannelSMS}, result{Pause: &noPause}, false); err != nil {
+	if err := s.record(message{Channel: events.ChannelSMS}, result{Pause: &noPause}); err != nil {
 		t.Fatal(err)
 	}
 	m.Slot = time.Now().Add(time.Minute) // certainly not late
@@ -276,7 +276,7 @@ func TestShorterRetryAfterDoesNotShortenAPause(t *testing.T) {
 	db := testenv.Database(t, migrations.FS)
 	s := newSender(db, "http://unused")
 	for _, pause := range []time.Duration{time.Minute, time.Second} {
-		if err := s.record(message{Channel: events.ChannelSMS}, result{Pause: &pause}, false); err != nil {
+		if err := s.record(message{Channel: events.ChannelSMS}, result{Pause: &pause}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,13 +344,13 @@ func TestConsentIsCheckedAgainAfterTheMessageIsTaken(t *testing.T) {
 	db := testenv.Database(t, migrations.FS)
 	s := newSender(db, "http://unused")
 	addMessages(t, db, 1)
-	messages, err := s.claim(t.Context(), events.ChannelSMS, 1)
+	messages, err := s.claim(t.Context(), events.ChannelSMS, 1, 0)
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("took %d messages, %v", len(messages), err)
 	}
 	messages[0].Slot = time.Now().Add(time.Minute) // certainly not late
 	execute(t, db, `UPDATE consents SET granted = false`)
-	if _, ok, err := s.begin(t.Context(), messages[0]); ok || err != nil {
+	if ok, err := s.begin(t.Context(), messages[0]); ok || err != nil {
 		t.Errorf("sending without consent: %v, %v", ok, err)
 	}
 }
@@ -457,22 +457,22 @@ func TestStaleReplicaDoesNotOverwriteANewerResult(t *testing.T) {
 	var taken [2]message
 	for i := range taken {
 		execute(t, db, `UPDATE messages SET next_attempt_at = now()`) // the lease is over
-		messages, err := s.claim(t.Context(), events.ChannelSMS, 1)
+		messages, err := s.claim(t.Context(), events.ChannelSMS, 1, 0)
 		if err != nil || len(messages) != 1 {
 			t.Fatalf("took %d messages, %v", len(messages), err)
 		}
 		taken[i] = messages[0]
 	}
-	if _, ok, err := s.begin(t.Context(), taken[0]); ok || err != nil {
+	if ok, err := s.begin(t.Context(), taken[0]); ok || err != nil {
 		t.Errorf("the stale replica may send: %v, %v", ok, err)
 	}
-	if err := s.record(taken[0], result{Status: statusFailed, Reason: "stale"}, true); err != nil {
+	if err := s.record(taken[0], result{Status: statusFailed, Reason: "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	if n := testenv.Count(t, db, `SELECT count(*) FROM messages WHERE status = 'pending'`); n != 1 {
 		t.Error("the stale replica stored its result while a newer one works on the message")
 	}
-	if err := s.record(taken[1], result{Status: statusSent, Counted: true}, true); err != nil {
+	if err := s.record(taken[1], result{Status: statusSent, Counted: true}); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, db, "sent", "", 1)
@@ -536,7 +536,7 @@ func TestTakingMessagesDoesNotReadTheWholeBacklog(t *testing.T) {
 	execute(t, db, `UPDATE messages SET next_attempt_at = now() - interval '1 ms' * id`)
 	execute(t, db, `VACUUM ANALYZE messages, consents`)
 	rows, _ := db.Query(t.Context(), "EXPLAIN (ANALYZE, FORMAT JSON) "+claimSQL,
-		events.ChannelSMS, s.maxAttempts(), s.maxAge, claimSize, slotInterval, s.lease)
+		events.ChannelSMS, s.maxAttempts(), s.maxAge, claimSize, slotInterval, s.lease, time.Duration(0))
 	plan, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
 	if err != nil {
 		t.Fatal(err)
@@ -596,10 +596,65 @@ func TestFrozenReplicaDoesNotBlockTheChannel(t *testing.T) {
 		}
 	}}), "http://unused")
 	pause := time.Second
-	if err := frozen.record(message{Channel: events.ChannelSMS}, result{Pause: &pause}, true); err != nil {
+	if err := frozen.record(message{Channel: events.ChannelSMS}, result{Pause: &pause}); err != nil {
 		t.Fatal(err)
 	}
 	if !paused {
 		t.Error("the pause was not stored")
+	}
+}
+
+func TestSlowDatabaseDoesNotStopTheSending(t *testing.T) {
+	const users = 40
+	for _, latency := range []time.Duration{12 * time.Millisecond, 60 * time.Millisecond} {
+		t.Run(latency.String(), func(t *testing.T) {
+			db := testenv.Database(t, migrations.FS)
+			travel := func(string) { time.Sleep(latency) }
+			p := startProvider(t, provider.Faults{}, nil)
+			addMessages(t, db, users)
+			run(t, newSender(hookedPool(t, db, hooks{travel, travel}), p.url))
+			waitUntilDone(t, db)
+			if n := testenv.Count(t, db, `SELECT count(*) FROM messages WHERE status = 'sent' AND attempts = 1`); n != users {
+				t.Errorf("%d messages sent at the first attempt, want %d", n, users)
+			}
+		})
+	}
+}
+
+func TestLateAnswerIsNotFollowedByARequest(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	addMessages(t, db, 1)
+	s := newSender(hookedPool(t, db, hooks{after: func(sql string) {
+		if strings.Contains(sql, "attempts = attempts + 1") {
+			time.Sleep(200 * time.Millisecond) // longer than until the end of the slot
+		}
+	}}), "http://unused")
+	messages, err := s.claim(t.Context(), events.ChannelSMS, 1, 50*time.Millisecond)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("took %d messages, %v", len(messages), err)
+	}
+	if ready, err := s.prepare(t.Context(), messages[0], s.timing.local(messages[0].Slot)); ready || err != nil {
+		t.Errorf("sending too late: %v, %v", ready, err)
+	}
+	if n := s.timing.missed.Load(); n != 1 {
+		t.Errorf("%d missed slots counted, want 1", n)
+	}
+	// Nothing was requested, so nothing is used up.
+	if n := testenv.Count(t, db, `SELECT count(*) FROM messages WHERE status = 'pending' AND attempts = 0
+		AND first_attempt_at IS NULL AND NOT outcome_unknown AND next_attempt_at <= now()`); n != 1 {
+		t.Error("the message was not given back unchanged")
+	}
+}
+
+func TestClockUsesTheFastestAnswer(t *testing.T) {
+	timing := newTiming()
+	database := func() time.Time { return time.Now().Add(time.Hour).Round(0) } // an hour ahead
+	late := database()
+	time.Sleep(30 * time.Millisecond)
+	timing.sawClock(late)
+	timing.sawClock(database())
+	timing.sawClock(late)
+	if off := time.Until(timing.local(database())); off.Abs() > 10*time.Millisecond {
+		t.Errorf("the clock is off by %s", off)
 	}
 }

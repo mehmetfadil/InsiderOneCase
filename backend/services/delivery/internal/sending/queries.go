@@ -2,7 +2,6 @@ package sending
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,10 +13,11 @@ type message struct {
 	Channel, Recipient, Subject, Body string
 	Attempts                          int
 	OutcomeUnknown                    bool
+	FirstAttemptAt                    *time.Time
 
-	Slot   time.Time     // on the clock of the database
-	Wait   time.Duration // from the database's answer until the slot
-	Pauses int64         // the channel's pause count when the slot was reserved
+	Slot   time.Time // on the clock of the database, like Now
+	Now    time.Time // when the database answered
+	Pauses int64     // the channel's pause count when the slot was reserved
 }
 
 // claimSQL takes due messages and reserves a slot for each. Messages that were
@@ -38,7 +38,7 @@ const claimSQL = `
 		SELECT count(*) * $5::interval AS slots FROM due
 	), reserved AS (
 		UPDATE channels
-		SET next_slot = greatest(next_slot, clock_timestamp()) + size.slots
+		SET next_slot = greatest(next_slot, clock_timestamp() + $7::interval) + size.slots
 		FROM size
 		WHERE channel = $1 AND paused_until <= clock_timestamp() AND size.slots > '0'
 		RETURNING next_slot - size.slots AS first_slot, pauses
@@ -50,31 +50,32 @@ const claimSQL = `
 	SET claim = claim + 1, next_attempt_at = clock_timestamp() + $6::interval
 	FROM numbered n
 	WHERE m.id = n.id
-	RETURNING m.id, campaign_id, user_id, claim, channel, recipient, subject, body, attempts, outcome_unknown,
-		slot, slot - clock_timestamp() AS wait, pauses`
+	RETURNING m.id, campaign_id, user_id, claim, channel, recipient, subject, body, attempts, outcome_unknown, first_attempt_at,
+		slot, clock_timestamp(), pauses`
 
 // claim takes up to limit due messages that may be sent and reserves one slot
-// for each. It returns nothing while the channel is paused.
-func (s *Sender) claim(ctx context.Context, channel string, limit int) ([]message, error) {
+// for each, at the earliest after ahead. It returns nothing while the channel is paused.
+func (s *Sender) claim(ctx context.Context, channel string, limit int, ahead time.Duration) ([]message, error) {
 	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
 	rows, _ := s.db.Query(ctx, claimSQL,
-		channel, s.maxAttempts(), s.maxAge, limit, slotInterval, s.lease)
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[message])
+		channel, s.maxAttempts(), s.maxAge, limit, slotInterval, s.lease, ahead)
+	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[message])
+	if len(messages) > 0 {
+		s.timing.sawClock(messages[0].Now)
+	}
+	return messages, err
 }
 
-// begin records that an attempt starts, if the message may still be sent at this
-// moment: the user consents, the channel was not paused after the slot was
-// reserved, the slot is not over and no other replica has taken the message.
-// The caller must send before the returned time.
-func (s *Sender) begin(ctx context.Context, m message) (sendBefore time.Time, ok bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, beginTimeout)
+// begin records that an attempt starts, if the message may be sent now: the user
+// consents, the channel was not paused after the slot was reserved, the slot is
+// not over and no other replica has taken the message.
+func (s *Sender) begin(ctx context.Context, m message) (ok bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
-	asked := time.Now()
-	var left time.Duration
 	// Until the result is known, the attempt counts as one with unknown outcome.
 	// That is the truth if this replica dies now.
-	err = s.db.QueryRow(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE messages m
 		SET attempts = attempts + 1, outcome_unknown = true,
 			first_attempt_at = coalesce(first_attempt_at, clock_timestamp()),
@@ -83,20 +84,16 @@ func (s *Sender) begin(ctx context.Context, m message) (sendBefore time.Time, ok
 		WHERE m.id = $1 AND m.claim = $2 AND m.status = 'pending'
 			AND ch.channel = m.channel AND ch.pauses = $3
 			AND c.user_id = m.user_id AND c.channel = m.channel AND c.granted
-			AND clock_timestamp() < $4::timestamptz + $6::interval
-		RETURNING $4::timestamptz + $6::interval - clock_timestamp()`,
-		m.ID, m.Claim, m.Pauses, m.Slot, s.lease, slotTolerance).Scan(&left)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, false, nil
-	}
-	// Counted from before the question, so it can only be too early.
-	return asked.Add(left), err == nil, err
+			AND clock_timestamp() < $4::timestamptz + $6::interval`,
+		m.ID, m.Claim, m.Pauses, m.Slot, s.lease, slotTolerance)
+	return tag.RowsAffected() == 1, err
 }
 
 // result is what happened to a message that this replica had taken.
 type result struct {
 	Status  string // empty while the message is still pending
 	Reason  string
+	NotSent bool // whether no request was made, so begin has to be undone
 	Counted bool // whether this was an attempt that uses up a retry
 	Unknown bool // whether the provider may have accepted this attempt
 	RetryIn time.Duration
@@ -105,13 +102,12 @@ type result struct {
 }
 
 // record stores the result unless another replica has taken the message since.
-// begun tells whether begin has counted an attempt.
-func (s *Sender) record(m message, r result, begun bool) error {
+func (s *Sender) record(m message, r result) error {
 	// Not the caller's context: a result must be stored during a shutdown too.
 	ctx, cancel := context.WithTimeout(context.Background(), databaseTimeout)
 	defer cancel()
 	attempts := m.Attempts
-	if begun && r.Counted {
+	if r.Counted {
 		attempts++
 	}
 	// One statement, so a replica that freezes never keeps the channel row locked.
@@ -124,10 +120,11 @@ func (s *Sender) record(m message, r result, begun bool) error {
 		)
 		UPDATE messages
 		SET status = coalesce(nullif($3, ''), status), reason = $4, attempts = $5, outcome_unknown = $6,
+			first_attempt_at = CASE WHEN $11 THEN $12 ELSE first_attempt_at END,
 			next_attempt_at = least(clock_timestamp() + $7::interval, first_attempt_at + $8::interval)
 		WHERE id = $1 AND claim = $2 AND status = 'pending'`,
 		m.ID, m.Claim, r.Status, r.Reason, attempts, m.OutcomeUnknown || r.Unknown, r.RetryIn, s.maxAge,
-		r.Pause, m.Channel)
+		r.Pause, m.Channel, r.NotSent, m.FirstAttemptAt)
 	return err
 }
 
@@ -167,4 +164,17 @@ func (s *Sender) settle(ctx context.Context) error {
 		WHERE m.id = due.id`,
 		consentChecks, s.consentWait, reasonNoConsent, reasonNoRecord)
 	return err
+}
+
+// readClock compares the clocks without waiting for a commit, which makes it the
+// most accurate measurement.
+func (s *Sender) readClock(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
+	defer cancel()
+	var now time.Time
+	if err := s.db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return err
+	}
+	s.timing.sawClock(now)
+	return nil
 }
