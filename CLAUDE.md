@@ -6,13 +6,13 @@ These rules apply to the main agent and to every subagent.
 
 ## Status
 
-Service skeletons, health endpoints and the Docker infrastructure exist. The business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, and consent changes that reach `delivery` through an outbox exist. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
-- Start: `docker compose up` (add `--build` after a code change)
+- Start: `docker compose up` (add `--build` after a code change); runs migrations and seed
 - Scale: `docker compose up -d --scale delivery=4`
-- Test: `make test`
+- Test: `make test` (never two runs at once on one machine)
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
 
@@ -20,9 +20,14 @@ Service skeletons, health endpoints and the Docker infrastructure exist. The bus
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-  - `internal/`: shared packages `config`, `health`, `rabbitmq`, `service`
+    - `composer/internal/`: `audience`, `outbox`, `seed`
+    - `delivery/internal/`: `consent`
+    - `composer/migrations/`, `delivery/migrations/`: SQL migrations
+  - `internal/`: shared packages `config`, `events`, `health`, `migrate`, `rabbitmq`, `service`, `testenv`
 - `infra/postgres/init.sh`: creates the database and user of each service
 - `docker-compose.yml`, `Makefile`, `.env.example`
+- `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runner for `make test`
+- `DECISIONS.md`: why the main choices were made
 
 ## Working rules
 
