@@ -34,9 +34,9 @@ These are design decisions, written before the implementation. The README will s
 
 **Trade-off (accepted weakness):** PostgreSQL is a single container. If it goes down, all three services are affected.
 
-## 4. Docker: replicas, migrations and seed
+## 4. Docker: replicas, migrations, seed and management UI
 
-**Decision:** The RabbitMQ management UI is reachable only on `127.0.0.1`. `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. The seed adds only missing records and never changes existing ones.
+**Decision:** `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. The seed adds only missing records and never changes existing ones. The RabbitMQ management UI is reachable only on `127.0.0.1`.
 
 **Why:** Multi-worker behaviour is exercised from the start, and replicas never migrate at the same time. Running the seed again cannot restore a withdrawn consent.
 
