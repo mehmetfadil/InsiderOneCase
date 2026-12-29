@@ -83,7 +83,7 @@ Masking:
 - Required tokens: offer discounts and coupons in both SMS and email; offer links, phone numbers and email addresses in the email, optional in the SMS.
 - Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
 - Approval is blocked while a text contains an unknown `{{...}}`.
-- `{{...}}` typed in a brief is plain text.
+- A supported personalization variable typed in a brief (`{{first_name}}`) works as a variable; any other typed `{{...}}` is plain text.
 - Never log the original brief or the masked values.
 - A marketer's edit that makes a value differ from the brief is allowed with a warning.
 

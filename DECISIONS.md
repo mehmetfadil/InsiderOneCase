@@ -164,7 +164,7 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 - Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
-- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. `{{...}}` typed in the brief is plain text.
+- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. A supported personalization variable typed in the brief, such as `{{first_name}}`, works as a variable; any other `{{...}}` text typed there is plain text.
 - Claude marks every token in the segment answer as "audience" or "offer", and the backend rejects an answer that leaves a token unmarked. An audience value must not appear in the messages: in "20% off for people who spent over 500 TL", 500 TL belongs to the audience.
 - Required offer values: a discount or coupon must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. This defines a missing required token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
