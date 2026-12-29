@@ -155,3 +155,20 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 **Alternatives:** 2 quick retries; falling back to the mock LLM.
 
 **Trade-off:** The waits alone add up to 16 min 11 s, so the marketer can wait a long time for the final error.
+
+## 15. Masking values before they reach Claude
+
+**Decision:** Before the call, the backend replaces values with numbered tokens such as `{{indirim_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
+- Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
+- Not masked: days and dates, cities (needed for inference) and counts.
+- Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
+- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. `{{...}}` typed in the brief is plain text.
+- An answer is rejected and retried if a required token is missing, a suffix is attached to a token, or it contains a number, link or coupon that is not in the brief. Turkish suffixes depend on the number ("%20'ye" but "%30'a").
+- The original brief and the values are stored unencrypted and never written to logs.
+- The marketer may change a value so that it differs from the brief (20% to 25%), with a warning.
+
+**Why:** The project owner's reason: AI sometimes mixes up numeric values.
+
+**Alternative:** Send the discount unmasked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
+
+**Trade-off:** Masking may lower message quality. Person names cannot be detected reliably by rules, and the database storage is unencrypted; both will be listed in the README limitations.

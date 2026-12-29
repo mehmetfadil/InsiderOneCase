@@ -54,6 +54,14 @@ AI:
 - Treat the brief as untrusted input (prompt injection).
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
+Masking:
+- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
+- The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never the value.
+- Reject and retry an answer that misses a required token, attaches a suffix to a token, or contains a number, link or coupon that is not in the brief.
+- `{{...}}` typed in a brief is plain text.
+- Never log the original brief or the masked values.
+- A marketer's edit that makes a value differ from the brief is allowed with a warning.
+
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
