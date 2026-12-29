@@ -142,7 +142,7 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Decision:** Claude returns only JSON following a schema (Claude API structured outputs) and never SQL. The backend validates the JSON and builds parameterized SQL itself. The segment is requested first and validated; the content is a second call, streamed. It is shown as a draft, and approval stays disabled until it is fully validated. A partly received token is never shown. The model is Claude Sonnet 5.6 (`claude-sonnet-5-6`), changeable through an environment variable.
 
-**Why:** The API enforces the structure but not string lengths, so the 160 and 80 limits and all other checks stay in the backend.
+**Why:** The API makes the structure very likely but not certain, and does not enforce string lengths. The backend therefore checks the stop reason (refusal, token limit), the schema, the lengths and all other rules.
 
 **Trade-off:** Two calls per generation, and the streamed draft can still fail validation.
 
@@ -180,9 +180,9 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 **Decision:** The brief is passed as clearly separated data and only its campaign part is used. There is no separate screening call for now: the app relies on the separation, the schema and backend validation, measures this with attack examples, and adds a screening call if that is not enough.
 - A campaign mixed with instructions such as "forget all the rules": the campaign is processed, the rest is ignored and the marketer is told that part of the brief was ignored.
 - An entirely unrelated brief: shown as not supported, with no retry, because the problem is the brief, not the answer.
-- An unsupported audience condition ("people who like red shoes"): the app stops and names it, and never drops it silently, as the campaign could go to the wrong audience.
+- An unsupported audience condition ("people who like red shoes"): Claude must report it, and the app then stops and names it. It is never dropped silently, as the campaign could go to the wrong audience. The backend cannot detect a condition that Claude fails to report, so the segment is shown for review and this is tested with sample briefs.
 
-**Why:** Injection cannot be ruled out completely. What limits the damage is that Claude has no access to the database or to sending, and that answers breaking the rules are rejected.
+**Why:** Injection cannot be ruled out completely. What limits the damage is that Claude has no access to the database or to sending, and that answers that fail the backend checks are rejected, and nothing is sent without the marketer's approval.
 
 **Alternative:** A separate screening call from the start.
 

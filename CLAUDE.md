@@ -45,7 +45,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 ## Product requirements
 
 AI:
-- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL. The backend validates it, including string lengths, and builds parameterized SQL itself.
+- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
 - Never execute LLM output as SQL.
 - Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
 - Model: `claude-sonnet-5-6`, changeable through an environment variable.
