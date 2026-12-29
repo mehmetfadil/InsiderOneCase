@@ -60,7 +60,7 @@ Sending:
 - Consent events use their own queue, and an older event never overwrites a newer one. `delivery` checks its local copy right before each send.
 - Each person + channel consent has a version number that increases by 1 with every change. `delivery` accepts only a greater number than it has.
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: wait briefly, check again, then record it as skipped.
-- At most 100 messages per second per channel, in total across all workers.
+- At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
 - Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.

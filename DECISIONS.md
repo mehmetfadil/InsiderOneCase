@@ -46,11 +46,13 @@ These are design decisions, written before the implementation. The README will s
 
 ## 5. Rate limit shared through PostgreSQL
 
-**Decision:** The limit is 100 messages per second per channel. The shared counter lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time.
+**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time.
 
-**Why:** All replicas share one limit.
+**Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds.
 
-**Alternative:** Redis. Not used for now because it is one more component to run; to be reconsidered if wait times grow.
+**Alternatives:**
+- A plain per-second counter. Rejected for the boundary burst above.
+- Redis. Not used for now because it is one more component to run; to be reconsidered if wait times grow.
 
 **Trade-off:** Extra load on `delivery`'s database.
 
