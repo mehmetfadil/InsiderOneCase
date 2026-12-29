@@ -137,7 +137,16 @@ services:
       dockerfile: services/mock-provider/Dockerfile
     restart: unless-stopped
     stop_grace_period: *stop-grace-period
+    environment:
+      MOCK_TEMPORARY_ERROR_PERCENT: ${MOCK_TEMPORARY_ERROR_PERCENT:-5}
+      MOCK_RATE_LIMIT_PERCENT: ${MOCK_RATE_LIMIT_PERCENT:-2}
+      MOCK_DELAY_PERCENT: ${MOCK_DELAY_PERCENT:-5}
+      MOCK_DROP_PERCENT: ${MOCK_DROP_PERCENT:-1}
+      MOCK_MAX_DELAY: ${MOCK_MAX_DELAY:-7s}
+    volumes:
+      - mock-provider-data:/data
 
 volumes:
   postgres-data:
   rabbitmq-data:
+  mock-provider-data:
