@@ -59,8 +59,7 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
 - The seed adds only missing records and never changes existing ones.
 - Each Go service has its own multi-stage Dockerfile. Keep final images small.
-- PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
-- A crashed service restarts on its own.
+- PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy, and a crashed service restarts on its own.
 - Never set `container_name`: `delivery` runs with several replicas.
 - The RabbitMQ management UI is reachable only on `127.0.0.1`.
 
@@ -140,6 +139,7 @@ A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its
 ## Subagents
 
 - The main agent only orchestrates. All code is written by subagents.
+- To save tokens, start a new subagent for each new feature instead of continuing an old one, and keep tasks and reports short.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
 - Tell every subagent to read `CLAUDE.md`, `DECISIONS.md` and `.claude/settings.json` before it starts.
 - After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour. It first tries the merged result in a separate place; if it finds a problem, it does not merge and reports instead.
