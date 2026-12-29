@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git add *)",
+      "Bash(git switch *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr diff *)",
+      "PowerShell(git status *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git log *)",
+      "PowerShell(git add *)",
+      "PowerShell(git switch *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git push *)",
+      "PowerShell(gh pr create *)",
+      "PowerShell(gh pr view *)",
+      "PowerShell(gh pr list *)",
+      "PowerShell(gh pr diff *)"
+    ],
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(git merge *)",
+      "Bash(git push * main)",
+      "Bash(git push * develop)",
+      "PowerShell(gh pr merge *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git push * main)",
+      "PowerShell(git push * develop)"
+    ],
+    "deny": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(git rebase *)",
+      "Bash(git pull *--rebase*)",
+      "Bash(git commit *--amend*)",
+      "Bash(git merge *--squash*)",
+      "Bash(gh pr merge *--squash*)",
+      "Bash(gh pr merge *--rebase*)",
+      "PowerShell(git push *--force*)",
+      "PowerShell(git push -f *)",
+      "PowerShell(git push * -f)",
+      "PowerShell(git push * -f *)",
+      "PowerShell(git push * +*)",
+      "PowerShell(git rebase *)",
+      "PowerShell(git pull *--rebase*)",
+      "PowerShell(git commit *--amend*)",
+      "PowerShell(git merge *--squash*)",
+      "PowerShell(gh pr merge *--squash*)",
+      "PowerShell(gh pr merge *--rebase*)"
+    ]
+  }
+}
