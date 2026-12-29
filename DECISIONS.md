@@ -136,4 +136,6 @@ The interface resembles the Claude app, with the same colour palette and font. A
 
 **Why:** A crash between saving the data and publishing does not lose the event.
 
-**Trade-off:** An extra table and a small publishing process. An event may be published twice; the unique constraint and the version number prevent double processing.
+**Alternative:** Publish directly after saving. Rejected: a crash between the two steps would lose the event.
+
+**Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. How `tracking` handles repeated or late status events is still to be decided.
