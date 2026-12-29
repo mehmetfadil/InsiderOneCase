@@ -2,7 +2,7 @@
 
 A marketer writes a campaign brief in natural language. Claude turns it into an audience segment rule and SMS/email content, the marketer reviews and approves it, and the system sends it through a mock provider while a dashboard shows live delivery status.
 
-These rules apply to the main agent and to every subagent.
+These rules apply to the main agent and to every subagent. `DECISIONS.md` records why the main choices were made, the alternatives and the trade-offs.
 
 ## Status
 
@@ -25,39 +25,67 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 - The mock provider is outside the chain and is treated as an external system.
 - Services never call each other directly. They communicate only through asynchronous RabbitMQ events.
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
+- Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ. An event may arrive more than once or out of order, and every consumer must handle both. `tracking` accepts a message status only if its version number is newer than the one it has.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
-- The database engine is PostgreSQL. Each service owns a separate database. No service reads or writes another service's database.
+- One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others (revoke the default `PUBLIC` `CONNECT` grant).
 - If one service goes down, the others keep working.
 - No Redis for now. Propose it to the user if dependencies or wait times grow.
 
 ## Docker requirements
 
 - `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
+- The seed adds only missing records and never changes existing ones.
 - Each Go service has its own multi-stage Dockerfile. Keep final images small.
 - PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
 - A crashed service restarts on its own.
 - Never set `container_name`: `delivery` runs with several replicas.
+- The RabbitMQ management UI is reachable only on `127.0.0.1`.
 
 ## Product requirements
 
 AI:
-- Claude's output is structured JSON and is validated in the backend.
-- Never execute LLM output as SQL.
-- Treat the brief as untrusted input (prompt injection).
+- Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL, and its output is never executed as SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
+- Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
+- Model: `claude-sonnet-5-6`, changeable through an environment variable.
+- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
+- If the Claude API is unreachable while a key is set, show an error. Never fall back silently to the mock LLM.
+- Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
+- Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
+- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. On any other condition, stop and name it; never drop it silently.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
+
+Masking:
+- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
+- The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
+- Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
+- Approval is blocked while a text contains an unknown `{{...}}`.
+- `{{...}}` typed in a brief is plain text.
+- Never log the original brief or the masked values.
+- A marketer's edit that makes a value differ from the brief is allowed with a warning.
 
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
-- Personalization variables such as `{{first_name}}` are supported.
-- Generated content is streamed to the UI.
+- Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
+- Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
+- While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
+- Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
+- Approval locks the audience and texts: no editing or regeneration afterwards.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
-- At most 100 messages per second per channel, in total across all workers.
+- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy right before each send.
+- Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
+- At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
+- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
 - The mock provider sometimes returns errors, delays and 429 responses.
+- The mock provider saves the idempotency key to a file on a volume before it reports success. Saving the key is what counts as accepting the message.
+
+UI:
+- Resemble the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts. Do not use Claude's logo or name in the interface branding.
+- A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign.
 
 Operations:
 - `make test` needs only Docker on the host and no API key.
@@ -74,7 +102,7 @@ Operations:
 
 ## Review before every PR
 
-A reviewer subagent reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
 - Is this the shortest and cleanest way to do it?
 - Does it open a security hole?
 - What does it affect in features that already work?
@@ -84,8 +112,8 @@ A reviewer subagent reviews the diff before the PR is opened, and its findings a
 
 - The main agent only orchestrates. All code is written by subagents.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
-- Tell every subagent to read `CLAUDE.md` and `.claude/settings.json` before it starts.
-- After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour.
+- Tell every subagent to read `CLAUDE.md`, `DECISIONS.md` and `.claude/settings.json` before it starts.
+- After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour. It first tries the merged result in a separate place; if it finds a problem, it does not merge and reports instead.
 
 ## AI session logs
 
