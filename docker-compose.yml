@@ -1,0 +1,94 @@
+# The default credentials are for local development only. Override them in .env.
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+x-rabbitmq-url: &rabbitmq-url amqp://${RABBITMQ_USER:-campaign}:${RABBITMQ_PASSWORD:-campaign}@rabbitmq:5672/
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      COMPOSER_DB_PASSWORD: ${COMPOSER_DB_PASSWORD:-composer}
+      DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
+      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD:-tracking}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # Over TCP, because the temporary server that runs init.sh listens only on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-alpine
+    restart: unless-stopped
+    # The data directory is named after the host, so a fixed name keeps the data.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-campaign}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-campaign}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+
+  composer:
+    <<: *service
+    build:
+      context: backend
+      dockerfile: services/composer/Dockerfile
+    environment:
+      DATABASE_URL: postgres://composer:${COMPOSER_DB_PASSWORD:-composer}@postgres:5432/composer?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+    ports:
+      - "127.0.0.1:${COMPOSER_PORT:-8081}:8080"
+
+  # Runs several replicas, so it publishes no host port.
+  delivery:
+    <<: *service
+    build:
+      context: backend
+      dockerfile: services/delivery/Dockerfile
+    environment:
+      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+    deploy:
+      replicas: 2
+
+  tracking:
+    <<: *service
+    build:
+      context: backend
+      dockerfile: services/tracking/Dockerfile
+    environment:
+      DATABASE_URL: postgres://tracking:${TRACKING_DB_PASSWORD:-tracking}@postgres:5432/tracking?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+    ports:
+      - "127.0.0.1:${TRACKING_PORT:-8082}:8080"
+
+  mock-provider:
+    build:
+      context: backend
+      dockerfile: services/mock-provider/Dockerfile
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
