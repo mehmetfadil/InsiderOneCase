@@ -209,3 +209,11 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 **Alternative:** HTML email. Rejected: it would add security risk.
 
 **Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting. A marketer who means everyone has to say so.
+
+## 18. Claude's answer is passed on completely
+
+**Decision:** The backend is a bridge between Claude and the marketer. A valid answer is shown without cutting, summarizing or changing it; only masked values are filled in. What Claude reports (an unsupported condition, an ignored part of the brief, a refusal) is always shown to the marketer.
+
+**Why:** The app is only the bridge, so the marketer must get Claude's response in full.
+
+**Trade-off:** The backend cannot shorten or tidy an answer before the marketer sees it.
