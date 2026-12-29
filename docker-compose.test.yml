@@ -19,8 +19,8 @@ services:
       RABBITMQ_DEFAULT_USER: test
       RABBITMQ_DEFAULT_PASS: test
     healthcheck:
-      # The tests also use the management API, which starts last.
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "15672"]
+      # Not rabbitmq-diagnostics, see docker-compose.yml.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
       interval: 2s
       timeout: 10s
       retries: 60
