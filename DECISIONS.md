@@ -194,8 +194,10 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 ## 17. Supported segments and message format
 
-**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+
+**Why (audience):** An empty segment rule would mean sending to everyone.
 
 **Alternative:** HTML email. Rejected: it would add security risk.
 
-**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting.
+**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting. A marketer who means everyone has to say so.
