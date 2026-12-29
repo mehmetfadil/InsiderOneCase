@@ -79,6 +79,8 @@ AI:
 Masking:
 - Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
 - The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
+- Claude marks every token in the segment answer as "audience" or "offer"; reject an answer with an unmarked token. Audience values must not appear in the messages.
+- Required tokens: offer discounts and coupons in both SMS and email; offer links, phone numbers and email addresses in the email, optional in the SMS.
 - Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
 - Approval is blocked while a text contains an unknown `{{...}}`.
 - `{{...}}` typed in a brief is plain text.

@@ -165,6 +165,8 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
 - Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. `{{...}}` typed in the brief is plain text.
+- Claude marks every token in the segment answer as "audience" or "offer", and the backend rejects an answer that leaves a token unmarked. An audience value must not appear in the messages: in "20% off for people who spent over 500 TL", 500 TL belongs to the audience.
+- Required offer values: a discount or coupon must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. This defines a missing required token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
 - The check for invented numbers, links and coupons applies to message texts only. In the segment, a period or count may be converted from words ("one week" to 7 days); the marketer sees the resulting rule before approving.
 - Approval is blocked while a text contains an unknown `{{...}}`, which a marketer's edit can introduce.
@@ -175,7 +177,7 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
-**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The database storage is unencrypted. These will be listed in the README limitations.
+**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role check finds a token without a role, not a token with the wrong one. The database storage is unencrypted. These will be listed in the README limitations.
 
 ## 16. Untrusted briefs and prompt injection
 
