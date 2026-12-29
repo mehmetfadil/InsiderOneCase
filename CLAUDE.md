@@ -48,7 +48,7 @@ AI:
 - Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL, and its output is never executed as SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
 - Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
 - Model: `claude-sonnet-5-6`, changeable through an environment variable.
-- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button.
+- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
 - If the Claude API is unreachable while a key is set, show an error. Never fall back silently to the mock LLM.
 - Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.

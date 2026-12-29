@@ -150,13 +150,13 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 ## 14. When a Claude call fails
 
-**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. If the Claude API is unreachable while a key is set, an error is shown; the app never switches silently to the mock LLM.
+**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait. If the Claude API is unreachable while a key is set, an error is shown; the app never switches silently to the mock LLM.
 
 **Why:** The retry schedule is the project owner's choice. Silently switching would make fake content look real.
 
 **Alternatives:** 2 quick retries; falling back to the mock LLM.
 
-**Trade-off:** The waits alone add up to 16 min 11 s, so the marketer can wait a long time for the final error.
+**Trade-off:** The waits alone add up to 16 min 11 s, so the final error can still take over 16 minutes to appear, although the marketer does not have to wait on the page.
 
 ## 15. Masking values before they reach Claude
 
