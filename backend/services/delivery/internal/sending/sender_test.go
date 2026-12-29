@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -544,5 +545,61 @@ func TestTakingMessagesDoesNotReadTheWholeBacklog(t *testing.T) {
 		if n, _ := strconv.Atoi(match[1]); n > 1000 {
 			t.Fatalf("a step read %d rows to take %d messages:\n%s", n, claimSize, plan)
 		}
+	}
+}
+
+// hooks runs functions around the queries of a pool.
+type hooks struct{ before, after func(sql string) }
+
+type sqlKey struct{}
+
+func (h hooks) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if h.before != nil {
+		h.before(data.SQL)
+	}
+	return context.WithValue(ctx, sqlKey{}, data.SQL)
+}
+
+func (h hooks) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if h.after != nil {
+		h.after(ctx.Value(sqlKey{}).(string))
+	}
+}
+
+// hookedPool opens a second pool for the database of db.
+func hookedPool(t *testing.T, db *pgxpool.Pool, h hooks) *pgxpool.Pool {
+	t.Helper()
+	config := db.Config()
+	config.ConnConfig.Tracer = h
+	config.MaxConns = 5 // as in docker-compose.yml
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestFrozenReplicaDoesNotBlockTheChannel(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	paused := false
+	frozen := newSender(hookedPool(t, db, hooks{after: func(sql string) {
+		if !strings.Contains(sql, "SET paused_until") {
+			return
+		}
+		paused = true
+		// This replica now does nothing more. Another one needs the channel row.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if _, err := db.Exec(ctx, `UPDATE channels SET next_slot = next_slot`); err != nil {
+			t.Errorf("the channel is blocked: %v", err)
+		}
+	}}), "http://unused")
+	pause := time.Second
+	if err := frozen.record(message{Channel: events.ChannelSMS}, result{Pause: &pause}, true); err != nil {
+		t.Fatal(err)
+	}
+	if !paused {
+		t.Error("the pause was not stored")
 	}
 }

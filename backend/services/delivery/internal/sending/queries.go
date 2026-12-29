@@ -114,24 +114,21 @@ func (s *Sender) record(m message, r result, begun bool) error {
 	if begun && r.Counted {
 		attempts++
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if r.Pause != nil {
-			if _, err := tx.Exec(ctx, `
-				UPDATE channels
-				SET paused_until = greatest(paused_until, clock_timestamp() + $2::interval), pauses = pauses + 1
-				WHERE channel = $1`, m.Channel, *r.Pause); err != nil {
-				return err
-			}
-		}
-		// A message never waits past the end of its allowed time.
-		_, err := tx.Exec(ctx, `
-			UPDATE messages
-			SET status = coalesce(nullif($3, ''), status), reason = $4, attempts = $5, outcome_unknown = $6,
-				next_attempt_at = least(clock_timestamp() + $7::interval, first_attempt_at + $8::interval)
-			WHERE id = $1 AND claim = $2 AND status = 'pending'`,
-			m.ID, m.Claim, r.Status, r.Reason, attempts, m.OutcomeUnknown || r.Unknown, r.RetryIn, s.maxAge)
-		return err
-	})
+	// One statement, so a replica that freezes never keeps the channel row locked.
+	// A message never waits past the end of its allowed time.
+	_, err := s.db.Exec(ctx, `
+		WITH pause AS (
+			UPDATE channels
+			SET paused_until = greatest(paused_until, clock_timestamp() + $9::interval), pauses = pauses + 1
+			WHERE channel = $10 AND $9::interval IS NOT NULL
+		)
+		UPDATE messages
+		SET status = coalesce(nullif($3, ''), status), reason = $4, attempts = $5, outcome_unknown = $6,
+			next_attempt_at = least(clock_timestamp() + $7::interval, first_attempt_at + $8::interval)
+		WHERE id = $1 AND claim = $2 AND status = 'pending'`,
+		m.ID, m.Claim, r.Status, r.Reason, attempts, m.OutcomeUnknown || r.Unknown, r.RetryIn, s.maxAge,
+		r.Pause, m.Channel)
+	return err
 }
 
 // settle finishes the due messages that must not be sent: those out of attempts
