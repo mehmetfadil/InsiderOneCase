@@ -3,10 +3,12 @@ package audience
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,8 +99,93 @@ func TestStoreUserSavesNothingOnFailure(t *testing.T) {
 	if created, err := StoreUser(context.Background(), db, user); err == nil || created {
 		t.Fatalf("StoreUser = %v, %v, want an error", created, err)
 	}
-	if n := testenv.Count(t, db, `SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM outbox)`); n != 0 {
+	if n := rows(t, db); n != 0 {
 		t.Errorf("%d rows left behind", n)
+	}
+}
+
+// rows counts everything that StoreUser writes.
+func rows(t *testing.T, db *pgxpool.Pool) int {
+	t.Helper()
+	return testenv.Count(t, db, `
+		SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM consents) + (SELECT count(*) FROM cart_additions)
+			+ (SELECT count(*) FROM purchases) + (SELECT count(*) FROM outbox)`)
+}
+
+func TestStoreUserRejectsUnusablePhones(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	storeExample(t, db)
+	before := rows(t, db)
+
+	for phone, want := range map[string]error{
+		exampleUser().Phone: ErrPhoneTaken,
+		"":                  ErrInvalidPhone,
+		"0000000000":        ErrInvalidPhone,
+		"00000000000":       ErrInvalidPhone,
+		"900000000000":      ErrInvalidPhone,
+		"00900000000000":    ErrInvalidPhone,
+		"+90 000 000 00 00": ErrInvalidPhone,
+		" +900000000000":    ErrInvalidPhone,
+		"+900000000000\n":   ErrInvalidPhone,
+		"+90000000000":      ErrInvalidPhone,
+		"+9000000000000":    ErrInvalidPhone,
+		"+440000000000":     ErrInvalidPhone,
+		"+90000000000a":     ErrInvalidPhone,
+		"+90٠٠٠٠٠٠٠٠٠٠":     ErrInvalidPhone,
+	} {
+		user := exampleUser()
+		user.Email, user.Phone = "new@example.com", phone
+		created, err := StoreUser(context.Background(), db, user)
+		// Comparing with == also proves that nothing, such as the number, was added.
+		if created || err != want {
+			t.Errorf("StoreUser with phone %q = %v, %v, want %v", phone, created, err, want)
+		}
+	}
+	if after := rows(t, db); after != before {
+		t.Errorf("%d rows, want %d", after, before)
+	}
+}
+
+func TestParallelUsersWithTheSamePhone(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		sameEmail bool
+		wantErr   error // for all but the one that is stored
+	}{{"different emails", false, ErrPhoneTaken}, {"same email", true, nil}} {
+		t.Run(tt.name, func(t *testing.T) {
+			db := testenv.Database(t, migrations.FS)
+			const rounds, parallel = 25, 4
+			var stored atomic.Int32
+			for round := range rounds {
+				var wg sync.WaitGroup
+				start := make(chan struct{})
+				for i := range parallel {
+					user := exampleUser()
+					user.Phone = fmt.Sprintf("+90%010d", round)
+					user.Email = fmt.Sprintf("user.%d@example.com", round)
+					if !tt.sameEmail {
+						user.Email = fmt.Sprintf("user.%d.%d@example.com", round, i)
+					}
+					wg.Go(func() {
+						<-start
+						created, err := StoreUser(context.Background(), db, user)
+						if created {
+							stored.Add(1)
+						} else if err != tt.wantErr {
+							t.Errorf("StoreUser = %v, want %v", err, tt.wantErr)
+						}
+					})
+				}
+				close(start)
+				wg.Wait()
+			}
+			if n := stored.Load(); n != rounds {
+				t.Errorf("%d users stored, want %d", n, rounds)
+			}
+			if n := testenv.Count(t, db, `SELECT count(*) FROM outbox`); n != 2*rounds {
+				t.Errorf("%d events, want %d", n, 2*rounds)
+			}
+		})
 	}
 }
 

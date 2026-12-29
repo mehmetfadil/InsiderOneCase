@@ -4,11 +4,13 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/testenv"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
@@ -85,6 +87,30 @@ func TestRun(t *testing.T) {
 	}
 	if before != after {
 		t.Error("the second run changed the data")
+	}
+}
+
+func TestUniquePhoneMigrationKeepsSeededUsers(t *testing.T) {
+	ctx := context.Background()
+	before := fstest.MapFS{}
+	for _, name := range []string{"00001_users_and_consents.sql", "00002_seed_run.sql"} {
+		sql, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: sql}
+	}
+	db := testenv.Database(t, before)
+	run(t, db)
+
+	if err := migrate.Up(ctx, db.Config().ConnString(), migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	check(t, db, "users", `SELECT count(*) FROM users`, func(n int) bool { return n == userCount })
+	for _, phone := range []string{"+900000000001", "00000000001"} { // taken, and the same in another spelling
+		if _, err := db.Exec(ctx, `UPDATE users SET phone = $1 WHERE phone = '+900000000002'`, phone); err == nil {
+			t.Errorf("the database accepts the phone %s for a second user", phone)
+		}
 	}
 }
 
