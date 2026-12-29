@@ -1,0 +1,138 @@
+// Package outbox publishes events that were saved together with the data they
+// describe, so a crash between the two cannot lose an event.
+package outbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
+)
+
+const (
+	batchSize    = 100
+	batchTimeout = 10 * time.Second
+	pollInterval = 500 * time.Millisecond
+)
+
+// Add saves an event in tx. It is published after tx commits.
+func Add(ctx context.Context, tx pgx.Tx, routingKey string, event any) error {
+	_, err := tx.Exec(ctx, `INSERT INTO outbox (routing_key, payload) VALUES ($1, $2)`, routingKey, event)
+	return err
+}
+
+// Publisher publishes saved events at least once. Several can run in parallel,
+// so the order of events is not guaranteed.
+func Publisher(db *pgxpool.Pool) rabbitmq.Worker {
+	return func(ctx context.Context, ch *amqp.Channel) error {
+		if err := events.DeclareComposerExchange(ch); err != nil {
+			return err
+		}
+		if err := ch.Confirm(false); err != nil {
+			return err
+		}
+		returned := ch.NotifyReturn(make(chan amqp.Return, batchSize))
+		closed := ch.NotifyClose(make(chan *amqp.Error, 1))
+		for {
+			published, err := publishBatch(ctx, db, ch, returned)
+			if err != nil {
+				return err
+			}
+			if published == batchSize {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-closed:
+				return errors.New("channel closed")
+			case <-time.After(pollInterval):
+			}
+		}
+	}
+}
+
+type savedEvent struct {
+	ID         int64
+	RoutingKey string
+	Payload    []byte
+}
+
+// publishBatch marks the events that the broker confirmed. The row locks stay
+// until then, so another instance does not publish the same events meanwhile.
+func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, returned <-chan amqp.Return) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
+	defer cancel()
+
+	var total, published int
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		rows, _ := tx.Query(ctx, `
+			SELECT id, routing_key, payload FROM outbox
+			WHERE published_at IS NULL
+			ORDER BY id LIMIT $1
+			FOR UPDATE SKIP LOCKED`, batchSize)
+		batch, err := pgx.CollectRows(rows, pgx.RowToStructByPos[savedEvent])
+		if err != nil || len(batch) == 0 {
+			return err
+		}
+		ids, err := publish(ctx, ch, batch, returned)
+		if err != nil {
+			return err
+		}
+		total, published = len(batch), len(ids)
+		_, err = tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = ANY($1)`, ids)
+		return err
+	})
+	if err == nil && published < total {
+		err = fmt.Errorf("%d of %d events were rejected or have no queue yet", total-published, total)
+	}
+	return published, err
+}
+
+// publish returns the IDs of the events that reached a queue.
+func publish(ctx context.Context, ch *amqp.Channel, batch []savedEvent, returned <-chan amqp.Return) ([]int64, error) {
+	confirmations := make([]*amqp.DeferredConfirmation, len(batch))
+	for i, event := range batch {
+		var err error
+		// Mandatory: without it the broker confirms, and drops, an event that no
+		// queue is bound for, for example before delivery has started once.
+		confirmations[i], err = ch.PublishWithDeferredConfirm(events.ComposerExchange, event.RoutingKey, true, false, amqp.Publishing{
+			ContentType:  "application/json",
+			DeliveryMode: amqp.Persistent,
+			MessageId:    strconv.FormatInt(event.ID, 10),
+			Body:         event.Payload,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	acked := make([]bool, len(batch))
+	for i, confirmation := range confirmations {
+		var err error
+		if acked[i], err = confirmation.WaitContext(ctx); err != nil {
+			return nil, fmt.Errorf("waiting for confirmation: %w", err)
+		}
+	}
+	// The broker returns an event before it confirms it, so all returns are here.
+	unroutable := map[string]bool{}
+	for len(returned) > 0 {
+		unroutable[(<-returned).MessageId] = true
+	}
+
+	var ids []int64
+	for i, event := range batch {
+		if acked[i] && !unroutable[strconv.FormatInt(event.ID, 10)] {
+			ids = append(ids, event.ID)
+		}
+	}
+	return ids, nil
+}

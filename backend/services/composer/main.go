@@ -12,6 +12,7 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
 
@@ -46,6 +47,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
+	broker.Go("outbox publisher", outbox.Publisher(db))
 
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
