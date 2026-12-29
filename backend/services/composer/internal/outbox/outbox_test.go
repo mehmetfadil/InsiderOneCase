@@ -128,6 +128,37 @@ func TestEventWaitsUntilAQueueExists(t *testing.T) {
 	receive(t, subscribe(t, rabbitMQURL, "without.queue"))
 }
 
+func TestEventRejectedByAFullQueueIsPublishedLater(t *testing.T) {
+	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
+	ch := testenv.Channel(t, rabbitMQURL)
+	if err := events.DeclareComposerExchange(ch); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := ch.QueueDeclare("", false, true, true, false, amqp.Table{
+		"x-max-length": 1,
+		"x-overflow":   "reject-publish",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.QueueBind(queue.Name, key, events.ComposerExchange, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	save(t, db, key, 2)
+	startPublisher(t, db, rabbitMQURL)
+
+	// Both are in the same batch, so they are marked, or not, at the same time.
+	testenv.Eventually(t, "first event marked", func() bool { return testenv.Count(t, db, unpublished) <= 1 })
+	if n := testenv.Count(t, db, unpublished); n != 1 {
+		t.Fatal("an event that the broker rejected was marked as published")
+	}
+
+	if _, err := ch.QueuePurge(queue.Name, false); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Eventually(t, "rejected event published", func() bool { return testenv.Count(t, db, unpublished) == 0 })
+}
+
 func TestTwoPublishersDoNotRepeatEvents(t *testing.T) {
 	const total = 1000
 	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
