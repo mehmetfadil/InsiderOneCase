@@ -152,9 +152,9 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait.
 
-A call that fails while a key is set is handled by its cause:
-- A refusal or an invalid API key shows an error at once, without retry. A refusal is therefore not retried as an invalid answer.
-- A temporary error, such as overload or an unreachable API, follows the same schedule of 5 retries and then shows an error.
+An answer cut off by the token limit counts as invalid. A call that fails while a key is set is handled by its cause:
+- A refusal, an invalid key and any other request the API rejects as wrong (bad request, unknown model) show an error at once, without retry. A refusal is therefore not retried as an invalid answer, and has no "try again" button: the marketer changes the brief.
+- A timeout, an unreachable API, a 429, an overload or a server error follows the same schedule of 5 retries and then shows an error. If the API sends a longer `Retry-After`, that wait is used.
 
 The app never switches silently to the mock LLM.
 
@@ -172,9 +172,11 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 - Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
-- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. A supported personalization variable typed in the brief, such as `{{first_name}}`, works as a variable; any other `{{...}}` text typed there is plain text.
-- Claude marks every token in the segment answer as "audience" or "offer", and the backend rejects an answer that leaves a token unmarked. An audience value must not appear in the messages: in "20% off for people who spent over 500 TL", 500 TL belongs to the audience.
-- Required offer values: a discount or coupon must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. This defines a missing required token.
+- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. The supported personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in the brief. Before the call, the backend removes the braces from any other typed `{{...}}`, so it is plain text and cannot be mistaken for a token; the stored brief stays unchanged.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID and card numbers always are; otherwise a link in an injected sentence could become required in every email.
+- Each occurrence in the brief gets its own token, so equal amounts can have different roles. A token used in the segment rule must be marked audience, and every audience token must be used in the rule.
+- Audience and ignored tokens must not appear in the messages: in "20% off for people who spent over 500 TL", the token for 500 TL belongs to the audience. The check is on tokens, not values, so an offer may have the same value.
+- Required offer values: a discount, coupon or price must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. "In the email" means the body; the subject may repeat a value but does not replace it. This defines a missing required token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
 - The check for invented numbers, links and coupons applies to message texts only. In the segment, a period or count may be converted from words ("one week" to 7 days); the marketer sees the resulting rule before approving.
 - Approval is blocked while a text contains an unknown `{{...}}`, which a marketer's edit can introduce.
@@ -185,7 +187,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
-**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role check finds a token without a role, not a token with the wrong one. The database storage is unencrypted. These will be listed in the README limitations.
+**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These will be listed in the README limitations.
 
 ## 16. Untrusted briefs and prompt injection
 
@@ -202,9 +204,9 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 17. Supported segments and message format
 
-**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
 
-**Why (audience):** An empty segment rule would mean sending to everyone.
+**Why (audience):** An empty segment rule would mean sending to everyone. The backend cannot check that Claude judged "everyone" correctly, so the marketer sees "everyone" and the number of people before approving.
 
 **Alternative:** HTML email. Rejected: it would add security risk.
 
@@ -220,7 +222,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 19. Currency
 
-**Decision:** Turkish lira only for now. The project owner may change this later.
+**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira.
 
 **Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
 

@@ -70,32 +70,30 @@ AI:
 - Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL, and its output is never executed as SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
 - Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
 - Model: `claude-sonnet-5-6`, changeable through an environment variable.
-- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
-- A refusal or an invalid API key: show an error at once, without retry. A temporary error (overload, unreachable API): the same 5 retries, then an error. Never fall back silently to the mock LLM while a key is set.
+- Invalid answer, including one cut off by the token limit: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
+- A failed call is retried or shown at once depending on its cause (`DECISIONS.md` 14). A refusal gets no "try again" button. Never fall back silently to the mock LLM while a key is set.
 - Never show a rejected answer's text: show only the reason and that it is being retried, and remove a partly streamed draft.
 - The backend is a bridge: show a valid answer without cutting, summarizing or changing it (only fill in masked values), and always show what Claude reports (unsupported condition, ignored part of the brief, refusal).
 - Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
-- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. On any other condition, stop and name it; never drop it silently.
-- A brief without an audience is accepted only if it clearly says everyone; otherwise ask the marketer for an audience.
+- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira.
+- "Everyone" needs a brief that clearly says so and Claude reporting it explicitly; reject an empty rule without that report. Before approval the marketer sees "everyone" and the number of people. A brief without an audience is not retried: ask the marketer for one.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
 Masking:
 - Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
 - The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
-- Claude marks every token in the segment answer as "audience" or "offer"; reject an answer with an unmarked token. Audience values must not appear in the messages.
-- Required tokens: offer discounts and coupons in both SMS and email; offer links, phone numbers and email addresses in the email, optional in the SMS.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored" (in an ignored part of the brief; national ID and card numbers always); reject an answer with an unmarked token. Each occurrence in the brief gets its own token. Every token in the segment rule is marked audience, and every audience token is used in the rule. Audience and ignored tokens (not their values) must not appear in the messages.
+- Required tokens: offer discounts, coupons and prices in both SMS and email; offer links, phone numbers and email addresses in the email body (the subject may repeat one but does not replace it), optional in the SMS.
 - Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
 - Approval is blocked while a text contains an unknown `{{...}}`.
-- A supported personalization variable typed in a brief (`{{first_name}}`) works as a variable; any other typed `{{...}}` is plain text.
 - Never log the original brief or the masked values.
 - A marketer's edit that makes a value differ from the brief is allowed with a warning.
 
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
-- Amounts are in Turkish lira only.
-- Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
+- Personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in a brief. Before a Claude call, remove the braces from any other typed `{{...}}`; the stored brief stays unchanged. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
 - Approval locks the audience and texts: no editing or regeneration afterwards.
