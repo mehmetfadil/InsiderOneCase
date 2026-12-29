@@ -19,7 +19,8 @@ import (
 
 const (
 	port = "8080"
-	// Shorter than the 10 seconds Docker waits before it kills a container.
+	// Must fit in stop_grace_period in docker-compose.yml, together with the time
+	// a service needs to close its connections afterwards.
 	shutdownTimeout = 8 * time.Second
 )
 

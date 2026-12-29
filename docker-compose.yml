@@ -1,7 +1,11 @@
 # The default credentials are for local development only. Override them in .env.
 
+# Covers up to 8s for running HTTP requests plus 5s to close the RabbitMQ connection.
+x-stop-grace-period: &stop-grace-period 15s
+
 x-service: &service
   restart: unless-stopped
+  stop_grace_period: *stop-grace-period
   depends_on:
     postgres:
       condition: service_healthy
@@ -88,6 +92,7 @@ services:
       context: backend
       dockerfile: services/mock-provider/Dockerfile
     restart: unless-stopped
+    stop_grace_period: *stop-grace-period
 
 volumes:
   postgres-data:
