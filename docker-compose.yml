@@ -36,13 +36,17 @@ services:
       start_interval: 1s
 
   rabbitmq:
-    image: rabbitmq:4.4.2-alpine
+    image: rabbitmq:4.4.2-management-alpine
     restart: unless-stopped
+    # Time to write queued messages to disk. It stops sooner when it is done.
+    stop_grace_period: 60s
     # The data directory is named after the host, so a fixed name keeps the data.
     hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-campaign}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-campaign}
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
