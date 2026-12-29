@@ -12,6 +12,15 @@ x-service: &service
     rabbitmq:
       condition: service_healthy
 
+# Runs once and exits. The service starts only if it succeeded.
+x-migrate: &migrate
+  command: ["migrate"]
+  healthcheck:
+    disable: true
+  depends_on:
+    postgres:
+      condition: service_healthy
+
 x-rabbitmq-url: &rabbitmq-url amqp://${RABBITMQ_USER:-campaign}:${RABBITMQ_PASSWORD:-campaign}@rabbitmq:5672/
 
 services:
@@ -36,43 +45,78 @@ services:
       start_interval: 1s
 
   rabbitmq:
-    image: rabbitmq:4.4.2-alpine
+    image: rabbitmq:4.4.2-management-alpine
     restart: unless-stopped
+    # Time to write queued messages to disk. It stops sooner when it is done.
+    stop_grace_period: 60s
     # The data directory is named after the host, so a fixed name keeps the data.
     hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-campaign}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-campaign}
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Not rabbitmq-diagnostics: it runs as root and can create the Erlang cookie
+      # before the server does, which then cannot read it and exits.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
       interval: 10s
       timeout: 10s
       retries: 5
       start_period: 60s
       start_interval: 2s
 
-  composer:
-    <<: *service
-    build:
+  composer-migrate:
+    <<: *migrate
+    build: &composer-build
       context: backend
       dockerfile: services/composer/Dockerfile
-    environment:
+    environment: &composer-environment
       DATABASE_URL: postgres://composer:${COMPOSER_DB_PASSWORD:-composer}@postgres:5432/composer?pool_max_conns=5
       RABBITMQ_URL: *rabbitmq-url
+
+  composer-seed:
+    <<: *migrate
+    command: ["seed"]
+    build: *composer-build
+    environment: *composer-environment
+    depends_on:
+      composer-migrate:
+        condition: service_completed_successfully
+
+  composer:
+    <<: *service
+    build: *composer-build
+    environment: *composer-environment
+    depends_on:
+      composer-seed:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${COMPOSER_PORT:-8081}:8080"
+
+  delivery-migrate:
+    <<: *migrate
+    build: &delivery-build
+      context: backend
+      dockerfile: services/delivery/Dockerfile
+    environment: &delivery-environment
+      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
 
   # Runs several replicas, so it publishes no host port.
   delivery:
     <<: *service
-    build:
-      context: backend
-      dockerfile: services/delivery/Dockerfile
-    environment:
-      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
-      RABBITMQ_URL: *rabbitmq-url
+    build: *delivery-build
+    environment: *delivery-environment
+    depends_on:
+      delivery-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     deploy:
       replicas: 2
 

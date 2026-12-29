@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,9 +23,16 @@ var errNotConnected = errors.New("not connected to RabbitMQ")
 // Connection is a RabbitMQ connection that reconnects until it is closed.
 type Connection struct {
 	current atomic.Pointer[amqp.Connection]
+	ctx     context.Context
 	cancel  context.CancelFunc
 	done    chan struct{}
+	workers sync.WaitGroup
 }
+
+// Worker uses a channel until ctx is done or something fails. Returning an
+// error closes the channel, which gives unacknowledged messages back to the
+// queue, and the worker is started again on a new channel.
+type Worker func(ctx context.Context, ch *amqp.Channel) error
 
 // Connect starts connecting in the background, so a service can start and stay
 // alive without a broker. It fails only if url is invalid.
@@ -34,7 +42,7 @@ func Connect(url string) (*Connection, error) {
 		return nil, errors.New("invalid RabbitMQ URL")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &Connection{cancel: cancel, done: make(chan struct{})}
+	c := &Connection{ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	go c.run(ctx, url)
 	return c, nil
 }
@@ -47,10 +55,41 @@ func (c *Connection) Ping(context.Context) error {
 	return nil
 }
 
-// Close stops reconnecting and closes the connection.
+// Go keeps a worker running in the background, across broker outages, until
+// the connection is closed.
+func (c *Connection) Go(name string, work Worker) {
+	c.workers.Go(func() {
+		for {
+			if conn := c.current.Load(); conn != nil && !conn.IsClosed() {
+				if err := runWorker(c.ctx, conn, work); c.ctx.Err() == nil {
+					slog.Warn("worker failed, retrying", "worker", name, "error", err, "delay", retryDelay.String())
+				}
+			}
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-time.After(retryDelay):
+			}
+		}
+	})
+}
+
+func runWorker(ctx context.Context, conn *amqp.Connection, work Worker) error {
+	ch, err := conn.Channel()
+	if err != nil {
+		return err
+	}
+	defer ch.Close()
+	return work(ctx, ch)
+}
+
+// Close stops reconnecting, closes the connection and waits for the workers.
+// Closing the connection first also releases workers that wait for a broker
+// that does not answer.
 func (c *Connection) Close() {
 	c.cancel()
 	<-c.done
+	c.workers.Wait()
 }
 
 func (c *Connection) run(ctx context.Context, url string) {

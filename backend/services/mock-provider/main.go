@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	service.Main("mock-provider", run)
+	service.Main("mock-provider", service.Commands{"": run})
 }
 
 func run(ctx context.Context) error {
