@@ -1,0 +1,115 @@
+# Decisions
+
+These are design decisions, written before the implementation. The README will state what is actually implemented.
+
+## 1. Three Go services in a one-way event chain
+
+**Decision:** `composer -> delivery -> tracking`, communicating only through RabbitMQ events. Each service has at most one upstream service and there are no cycles.
+
+**Why:** Services do not call each other, so one that goes down does not stop the others.
+
+**Alternative:** A fourth `audience` service that owns users. Rejected: asking it for a count and waiting for the answer creates a cycle, and avoiding that means copying user data into the campaign service.
+
+**Trade-off:** `composer` also owns users and consents, so it has more responsibilities. Data reaches downstream services with a delay (eventual consistency).
+
+## 2. HTTP only at the edges
+
+**Decision:** HTTP is used for browser to backend, the Claude API and the mock provider.
+
+**Why:** These are request/response boundaries. The provider's 429 with a `Retry-After` header is HTTP by nature.
+
+**Alternative:** HTTP calls between services. Rejected: the caller would depend on the other service being up.
+
+**Trade-off:** The system has two communication styles to handle, HTTP and events.
+
+## 3. PostgreSQL: one container, three databases
+
+**Decision:** One PostgreSQL container with a separate database and user for each service. No service can connect to another's database.
+
+**Why:** Services must not depend on each other's tables.
+
+**Alternatives:**
+- One shared database. Rejected: a shared schema couples the services, so one service's schema change can break another.
+- Three PostgreSQL containers. Better isolation, but heavier to run.
+
+**Trade-off (accepted weakness):** PostgreSQL is a single container. If it goes down, all three services are affected.
+
+## 4. Docker: replicas, migrations and seed
+
+**Decision:** `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. Running the seed again does not duplicate records.
+
+**Why:** Multi-worker behaviour is exercised from the start, and replicas never migrate at the same time.
+
+**Alternative:** One replica and migrations at service startup. Simpler, but it hides multi-worker problems, and replicas added later could migrate at the same time.
+
+**Trade-off:** More containers to run and configure.
+
+## 5. Rate limit shared through PostgreSQL
+
+**Decision:** The limit is 100 messages per second per channel. The shared counter lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time.
+
+**Why:** All replicas share one limit.
+
+**Alternative:** Redis. Not used for now because it is one more component to run; to be reconsidered if wait times grow.
+
+**Trade-off:** Extra load on `delivery`'s database.
+
+## 6. No double sending
+
+**Decision:** "The same message" means the same campaign, channel and person, enforced by a unique constraint. If the provider accepts a message but the connection drops, `delivery` retries with the same idempotency key, and the mock provider recognises it and does not send again.
+
+**Why:** After a dropped connection the sender cannot know whether the message was accepted.
+
+**Alternative:** Do not retry when the outcome is unknown. This avoids duplicates, but a message the provider never accepted would be lost.
+
+**Trade-off:** The guarantee relies on the provider supporting idempotency keys. A provider without them could not give it.
+
+## 7. Consent withdrawn after approval
+
+**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one.
+
+**Why:** A withdrawal after approval must be respected, and `delivery` cannot call `composer`.
+
+**Alternative:** Check consent only at approval. Rejected: later withdrawals would be missed.
+
+**Trade-off:** A short window remains until the event arrives. It will be listed in the README limitations.
+
+## 8. Character limits apply after personalization
+
+**Decision:** The 160 (SMS) and 80 (email subject) limits apply to the text after variables such as `{{first_name}}` are filled in.
+
+**Why:** That is the text the recipient gets.
+
+**Alternative:** Check the template only. Rejected: the filled text can exceed the limit.
+
+**Trade-off:** The length differs per recipient, so checking the template once is not enough.
+
+## 9. "Last 30 days" in the sample brief
+
+**Decision:** It covers both conditions: added to cart in the last 30 days, and no purchase in the last 30 days.
+
+**Why:** The sentence can be read more than one way, so one reading is fixed.
+
+**Alternative:** Apply the period to only one of the two conditions.
+
+**Trade-off:** Someone who meant the other reading has to reword the brief.
+
+## 10. What the marketer can edit; no login
+
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. There is no login.
+
+**Why:** It keeps the work on the core flow.
+
+**Alternatives:** An editable segment rule; user accounts.
+
+**Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This will be listed in the README limitations.
+
+## 11. Frontend stack
+
+**Decision:** Vue 3, TypeScript, Vite and Pinia. Live updates use server-sent events (SSE).
+
+**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser.
+
+**Alternatives:** Polling or WebSockets for live updates.
+
+**Trade-off:** SSE is one-way; the browser sends its actions as ordinary HTTP requests.
