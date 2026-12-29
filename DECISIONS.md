@@ -36,9 +36,9 @@ These are design decisions, written before the implementation. The README will s
 
 ## 4. Docker: replicas, migrations and seed
 
-**Decision:** `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. Running the seed again does not duplicate records.
+**Decision:** `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. The seed adds only missing records and never changes existing ones.
 
-**Why:** Multi-worker behaviour is exercised from the start, and replicas never migrate at the same time.
+**Why:** Multi-worker behaviour is exercised from the start, and replicas never migrate at the same time. Running the seed again cannot restore a withdrawn consent.
 
 **Alternative:** One replica and migrations at service startup. Simpler, but it hides multi-worker problems, and replicas added later could migrate at the same time.
 

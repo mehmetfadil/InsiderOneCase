@@ -35,6 +35,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 ## Docker requirements
 
 - `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
+- The seed adds only missing records and never changes existing ones, so it cannot restore a withdrawn consent.
 - Each Go service has its own multi-stage Dockerfile. Keep final images small.
 - PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
 - A crashed service restarts on its own.
