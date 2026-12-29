@@ -46,7 +46,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 5. Rate limit shared through PostgreSQL
 
-**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time.
+**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
 
 **Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds.
 
@@ -58,19 +58,19 @@ These are design decisions, written before the implementation. The README will s
 
 ## 6. No double sending
 
-**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved.
+**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved. A person is a user record. A phone number is unique per user, like the email, and is stored as `+90` followed by 10 digits.
 
-**Why:** In both cases `delivery` cannot know whether the message was accepted.
+**Why:** In both cases `delivery` cannot know whether the message was accepted. Without a unique phone number, one number could get the same campaign SMS twice.
 
 **Alternatives:**
 - Do not retry when the outcome is unknown. This avoids duplicates, but a message the provider never accepted would be lost.
 - Keep the mock provider's accepted keys in memory only. A restart would lose them.
 
-**Trade-off:** The guarantee relies on the provider supporting idempotency keys. A provider without them could not give it.
+**Trade-off:** The guarantee relies on the provider supporting idempotency keys. A provider without them could not give it. Two users cannot share a phone number, and only `+90` numbers can be stored.
 
 ## 7. Consent withdrawn after approval
 
-**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
+**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before every attempt; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
 
 The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` checks 3 times, 5 seconds apart, and if there is still no record the message is recorded as skipped.
 
@@ -80,7 +80,7 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
 
-**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. Both will be listed in the README limitations.
+**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. All three will be listed in the README limitations.
 
 ## 8. Character limits apply after personalization
 
@@ -108,9 +108,9 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login. `composer` and `tracking` will accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and will reject state-changing requests from another origin. Both checks come before the approval endpoint, and the existing consent endpoint needs them too.
 
-**Why:** It keeps the work on the core flow.
+**Why:** It keeps the work on the core flow. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
 
 **Alternatives:** An editable segment rule; user accounts.
 
@@ -150,13 +150,21 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 ## 14. When a Claude call fails
 
-**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait. If the Claude API is unreachable while a key is set, an error is shown; the app never switches silently to the mock LLM.
+**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait.
+
+An answer cut off by the token limit counts as invalid. A call that fails while a key is set is handled by its cause:
+- A refusal, an invalid key and any other request the API rejects as wrong (bad request, unknown model) show an error at once, without retry. A refusal is therefore not retried as an invalid answer, and has no "try again" button: the marketer changes the brief.
+- A timeout, an unreachable API, a 429, an overload or a server error follows the same schedule of 5 retries and then shows an error. If the API sends a longer `Retry-After`, that wait is used.
+
+The app never switches silently to the mock LLM.
+
+The text of a rejected answer is not shown. The marketer sees only the reason and that it is being retried. If part of a streamed draft is already visible, the draft is removed and the reason is shown.
 
 **Why:** The retry schedule is the project owner's choice. Silently switching would make fake content look real.
 
-**Alternatives:** 2 quick retries; falling back to the mock LLM.
+**Alternatives:** 2 quick retries; falling back to the mock LLM; showing a rejected text with a label. The last one was not chosen because the wrong text could be copied and used.
 
-**Trade-off:** The waits alone add up to 16 min 11 s, so the final error can still take over 16 minutes to appear, although the marketer does not have to wait on the page.
+**Trade-off:** The waits alone add up to 16 min 11 s, so the final error can still take over 16 minutes to appear, although the marketer does not have to wait on the page. A draft the marketer is reading can disappear.
 
 ## 15. Masking values before they reach Claude
 
@@ -164,7 +172,11 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 - Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
-- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. `{{...}}` typed in the brief is plain text.
+- Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. The supported personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in the brief. Before the call, the backend removes the braces from any other typed `{{...}}`, so it is plain text and cannot be mistaken for a token; the stored brief stays unchanged.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID and card numbers always are; otherwise a link in an injected sentence could become required in every email.
+- Each occurrence in the brief gets its own token, so equal amounts can have different roles. A token used in the segment rule must be marked audience, and every audience token must be used in the rule.
+- Audience and ignored tokens must not appear in the messages: in "20% off for people who spent over 500 TL", the token for 500 TL belongs to the audience. The check is on tokens, not values, so an offer may have the same value.
+- Required offer values: a discount, coupon or price must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. "In the email" means the body; the subject may repeat a value but does not replace it. This defines a missing required token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
 - The check for invented numbers, links and coupons applies to message texts only. In the segment, a period or count may be converted from words ("one week" to 7 days); the marketer sees the resulting rule before approving.
 - Approval is blocked while a text contains an unknown `{{...}}`, which a marketer's edit can introduce.
@@ -175,7 +187,7 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
-**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The database storage is unencrypted. These will be listed in the README limitations.
+**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These will be listed in the README limitations.
 
 ## 16. Untrusted briefs and prompt injection
 
@@ -192,8 +204,50 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 ## 17. Supported segments and message format
 
-**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+
+**Why (audience):** An empty segment rule would mean sending to everyone. The backend cannot check that Claude judged "everyone" correctly, so the marketer sees "everyone" and the number of people before approving.
 
 **Alternative:** HTML email. Rejected: it would add security risk.
 
-**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting.
+**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting. A marketer who means everyone has to say so.
+
+## 18. Claude's answer is passed on completely
+
+**Decision:** The backend is a bridge between Claude and the marketer. A valid answer is shown without cutting, summarizing or changing it; only masked values are filled in. What Claude reports (an unsupported condition, an ignored part of the brief, a refusal) is always shown to the marketer.
+
+**Why:** The app is only the bridge, so the marketer must get Claude's response in full.
+
+**Trade-off:** The backend cannot shorten or tidy an answer before the marketer sees it.
+
+## 19. Currency
+
+**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira.
+
+**Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
+
+**Trade-off:** Amounts in another currency are not supported.
+
+## 20. Retries and provider errors when sending
+
+**Decision:**
+- Temporary errors (5xx, timeout, connection error): the first attempt plus 5 retries after 1 s, 10 s, 1 min, 5 min and 10 min, each plus a small random extra so that messages are not all retried at the same moment. The waits are configurable and short in tests. After the last retry the message is failed.
+- A 429 does not use up a retry; the whole channel waits for `Retry-After`. A message is tried for at most 30 minutes from its first attempt.
+- Permanent errors, such as an invalid number, fail at once.
+- The provider timeout is 5 s; the retry uses the same idempotency key.
+- If all attempts are used up or the 30 minutes run out, and it is unknown whether the message was accepted, it is failed with the reason "outcome unknown".
+- The mock provider returns 5% temporary errors, 2% 429, 5% delays that sometimes exceed 5 s so that the timeout is exercised, and 1% accepted with a dropped connection. The rates are changeable through environment variables and fixed in tests.
+
+**Why:** The retry schedule is the project owner's choice. The project owner raised the time limit from 15 to 30 minutes, because the waits alone add up to 16 min 11 s and the last retry would never have run.
+
+**Alternative:** Retries after 1, 2, 4, 8 and 16 s.
+
+**Trade-off:** A message can stay unfinished for up to 30 minutes.
+
+## 21. One send event per person and channel
+
+**Decision:** At approval `composer` publishes one event per person and channel with the personalized text. `delivery` still checks consent immediately before every attempt.
+
+**Why:** `delivery` then needs no user data from `composer`.
+
+**Trade-off:** Name, phone number and email address pass through RabbitMQ and are stored in `delivery`'s database. They are never logged.

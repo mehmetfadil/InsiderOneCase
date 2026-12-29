@@ -115,3 +115,4 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - Amounts are in Turkish lira only.
 - PostgreSQL is a single container. If it goes down, all three services are affected.
 - The app has no login, so the published ports are bound to 127.0.0.1 only.
+- `composer` does not check the `Host` header or the request origin yet, so a malicious website could change consents through DNS rebinding.
