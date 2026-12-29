@@ -75,12 +75,21 @@ services:
       DATABASE_URL: postgres://composer:${COMPOSER_DB_PASSWORD:-composer}@postgres:5432/composer?pool_max_conns=5
       RABBITMQ_URL: *rabbitmq-url
 
+  composer-seed:
+    <<: *migrate
+    command: ["seed"]
+    build: *composer-build
+    environment: *composer-environment
+    depends_on:
+      composer-migrate:
+        condition: service_completed_successfully
+
   composer:
     <<: *service
     build: *composer-build
     environment: *composer-environment
     depends_on:
-      composer-migrate:
+      composer-seed:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
