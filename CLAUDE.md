@@ -6,7 +6,7 @@ These rules apply to the main agent and to every subagent.
 
 ## Status
 
-Setup phase: there is no application code yet, so there are no build, run or test commands to list. Add each command here in the same PR that makes it work. Never document a command, path or service that does not exist.
+Setup phase: there is no application code yet. The architecture, Docker and product sections below are decided requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Working rules
 
@@ -74,7 +74,7 @@ Operations:
 
 ## Review before every PR
 
-A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+A reviewer subagent reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
 - Is this the shortest and cleanest way to do it?
 - Does it open a security hole?
 - What does it affect in features that already work?
