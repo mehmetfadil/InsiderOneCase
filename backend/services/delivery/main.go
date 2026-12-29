@@ -3,7 +3,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,8 +35,10 @@ func migrateDatabase(ctx context.Context) error {
 }
 
 func run(ctx context.Context) error {
-	cfg, err := config.Load()
-	if err != nil {
+	cfg, cfgErr := config.Load()
+	providerURL, urlErr := config.Required("PROVIDER_URL")
+	retryDelays, delaysErr := loadRetryDelays()
+	if err := errors.Join(cfgErr, urlErr, delaysErr); err != nil {
 		return err
 	}
 
@@ -51,6 +58,13 @@ func run(ctx context.Context) error {
 	broker.Go("consent consumer", consent.Consumer(db))
 	broker.Go("message consumer", sending.Consumer(db))
 
+	// Stops before broker is closed, also when the HTTP server fails.
+	ctx, stop := context.WithCancel(ctx)
+	var sender sync.WaitGroup
+	sender.Go(func() { sending.New(db, providerURL, retryDelays).Run(ctx) })
+	defer sender.Wait()
+	defer stop()
+
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
 	health.RegisterReady(mux, map[string]health.Check{
@@ -58,4 +72,21 @@ func run(ctx context.Context) error {
 		"rabbitmq": broker.Ping,
 	})
 	return service.Serve(ctx, mux)
+}
+
+// loadRetryDelays reads the waits between the attempts for a message.
+func loadRetryDelays() ([]time.Duration, error) {
+	value := os.Getenv("RETRY_DELAYS")
+	if value == "" {
+		value = "1s,10s,1m,5m,10m"
+	}
+	var delays []time.Duration
+	for part := range strings.SplitSeq(value, ",") {
+		delay, err := time.ParseDuration(strings.TrimSpace(part))
+		if err != nil || delay < 0 {
+			return nil, errors.New("RETRY_DELAYS must be a list of durations such as 1s,10s,1m")
+		}
+		delays = append(delays, delay)
+	}
+	return delays, nil
 }
