@@ -27,4 +27,6 @@ CREATE TABLE messages (
     UNIQUE (campaign_id, channel, user_id)
 );
 
-CREATE INDEX messages_due ON messages (channel, next_attempt_at) WHERE status = 'pending';
+-- In the order in which due messages are taken.
+CREATE INDEX messages_due ON messages (channel, (first_attempt_at IS NULL), next_attempt_at, id)
+    WHERE status = 'pending';

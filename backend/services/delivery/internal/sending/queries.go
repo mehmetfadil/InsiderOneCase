@@ -20,41 +20,45 @@ type message struct {
 	Pauses int64         // the channel's pause count when the slot was reserved
 }
 
+// claimSQL takes due messages and reserves a slot for each. Messages that were
+// tried before go first, because their time is running out. The channel row stays
+// locked until the commit, so replicas reserve in turn. clock_timestamp() is read
+// after the wait for that lock, unlike now().
+const claimSQL = `
+	WITH due AS (
+		SELECT m.id
+		FROM messages m JOIN consents c USING (user_id, channel)
+		WHERE m.channel = $1 AND m.status = 'pending' AND m.next_attempt_at <= now() AND c.granted
+			AND m.attempts < $2 AND (m.first_attempt_at IS NULL OR m.first_attempt_at > now() - $3::interval)
+			AND EXISTS (SELECT 1 FROM channels WHERE channel = $1 AND paused_until <= now())
+		ORDER BY (m.first_attempt_at IS NULL), m.next_attempt_at, m.id
+		LIMIT $4
+		FOR UPDATE OF m SKIP LOCKED
+	), size AS (
+		SELECT count(*) * $5::interval AS slots FROM due
+	), reserved AS (
+		UPDATE channels
+		SET next_slot = greatest(next_slot, clock_timestamp()) + size.slots
+		FROM size
+		WHERE channel = $1 AND paused_until <= clock_timestamp() AND size.slots > '0'
+		RETURNING next_slot - size.slots AS first_slot, pauses
+	), numbered AS (
+		SELECT id, first_slot + (row_number() OVER (ORDER BY id) - 1) * $5::interval AS slot, pauses
+		FROM due, reserved
+	)
+	UPDATE messages m
+	SET claim = claim + 1, next_attempt_at = clock_timestamp() + $6::interval
+	FROM numbered n
+	WHERE m.id = n.id
+	RETURNING m.id, campaign_id, user_id, claim, channel, recipient, subject, body, attempts, outcome_unknown,
+		slot, slot - clock_timestamp() AS wait, pauses`
+
 // claim takes up to limit due messages that may be sent and reserves one slot
 // for each. It returns nothing while the channel is paused.
 func (s *Sender) claim(ctx context.Context, channel string, limit int) ([]message, error) {
 	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
-	// The channel row stays locked until the commit, so replicas reserve in turn.
-	// clock_timestamp() is read after the wait for that lock, unlike now().
-	rows, _ := s.db.Query(ctx, `
-		WITH due AS (
-			SELECT m.id
-			FROM messages m JOIN consents c USING (user_id, channel)
-			WHERE m.channel = $1 AND m.status = 'pending' AND m.next_attempt_at <= now() AND c.granted
-				AND m.attempts < $2 AND (m.first_attempt_at > now() - $3::interval) IS NOT FALSE
-				AND EXISTS (SELECT 1 FROM channels WHERE channel = $1 AND paused_until <= now())
-			ORDER BY m.next_attempt_at, m.id
-			LIMIT $4
-			FOR UPDATE OF m SKIP LOCKED
-		), size AS (
-			SELECT count(*) * $5::interval AS slots FROM due
-		), reserved AS (
-			UPDATE channels
-			SET next_slot = greatest(next_slot, clock_timestamp()) + size.slots
-			FROM size
-			WHERE channel = $1 AND paused_until <= clock_timestamp() AND size.slots > '0'
-			RETURNING next_slot - size.slots AS first_slot, pauses
-		), numbered AS (
-			SELECT id, first_slot + (row_number() OVER (ORDER BY id) - 1) * $5::interval AS slot, pauses
-			FROM due, reserved
-		)
-		UPDATE messages m
-		SET claim = claim + 1, next_attempt_at = clock_timestamp() + $6::interval
-		FROM numbered n
-		WHERE m.id = n.id
-		RETURNING m.id, campaign_id, user_id, claim, channel, recipient, subject, body, attempts, outcome_unknown,
-			slot, slot - clock_timestamp() AS wait, pauses`,
+	rows, _ := s.db.Query(ctx, claimSQL,
 		channel, s.maxAttempts(), s.maxAge, limit, slotInterval, s.lease)
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[message])
 }

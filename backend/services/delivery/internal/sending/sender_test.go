@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
@@ -501,5 +504,45 @@ func TestUnreachableProviderDoesNotHoldRequestsBack(t *testing.T) {
 	}
 	if took := time.Since(began); took > time.Second {
 		t.Errorf("gave up after %s, which would let requests pile up", took)
+	}
+}
+
+func TestRetriesDoNotWaitBehindNewMessages(t *testing.T) {
+	const users = 200
+	db := testenv.Database(t, migrations.FS)
+	p := startProvider(t, provider.Faults{}, func(n int, w http.ResponseWriter) bool {
+		return n == 1 && answer(http.StatusServiceUnavailable)(n, w)
+	})
+	addMessages(t, db, users)
+	run(t, newSender(db, p.url))
+	waitUntilDone(t, db)
+	requests := p.seen()
+	for i, r := range requests[1:] {
+		if r.key == requests[0].key {
+			if i > users/2 {
+				t.Errorf("the retry was request %d of %d", i+2, len(requests))
+			}
+			return
+		}
+	}
+	t.Error("no retry")
+}
+
+func TestTakingMessagesDoesNotReadTheWholeBacklog(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	s := newSender(db, "http://unused")
+	addMessages(t, db, 20_000)
+	execute(t, db, `UPDATE messages SET next_attempt_at = now() - interval '1 ms' * id`)
+	execute(t, db, `VACUUM ANALYZE messages, consents`)
+	rows, _ := db.Query(t.Context(), "EXPLAIN (ANALYZE, FORMAT JSON) "+claimSQL,
+		events.ChannelSMS, s.maxAttempts(), s.maxAge, claimSize, slotInterval, s.lease)
+	plan, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range regexp.MustCompile(`"Actual Rows": ([0-9]+)`).FindAllStringSubmatch(plan, -1) {
+		if n, _ := strconv.Atoi(match[1]); n > 1000 {
+			t.Fatalf("a step read %d rows to take %d messages:\n%s", n, claimSize, plan)
+		}
 	}
 }
