@@ -6,7 +6,23 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Setup phase: there is no application code yet. The architecture, Docker and product sections below are decided requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints and the Docker infrastructure exist. The business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+
+## Commands
+
+- Start: `docker compose up` (add `--build` after a code change)
+- Scale: `docker compose up -d --scale delivery=4`
+- Test: `make test`
+- Stop: `docker compose down`
+- Reset, deletes all data: `docker compose down -v`
+
+## Layout
+
+- `backend/`: one Go module
+  - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
+  - `internal/`: shared packages `config`, `health`, `rabbitmq`, `service`
+- `infra/postgres/init.sh`: creates the database and user of each service
+- `docker-compose.yml`, `Makefile`, `.env.example`
 
 ## Working rules
 
