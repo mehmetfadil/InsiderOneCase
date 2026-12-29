@@ -27,7 +27,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
-- One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others.
+- One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others (revoke the default `PUBLIC` `CONNECT` grant).
 - If one service goes down, the others keep working.
 - No Redis for now. Propose it to the user if dependencies or wait times grow.
 
@@ -56,7 +56,7 @@ Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
 - Consent events use their own queue, and an older event never overwrites a newer one. `delivery` checks its local copy right before each send.
 - At most 100 messages per second per channel, in total across all workers.
-- Same message = campaign + channel + person, enforced by a unique constraint. Retries reuse the same idempotency key.
+- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
 - The mock provider sometimes returns errors, delays and 429 responses.
@@ -86,7 +86,7 @@ A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its
 
 - The main agent only orchestrates. All code is written by subagents.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
-- Tell every subagent to read `CLAUDE.md` and `.claude/settings.json` before it starts.
+- Tell every subagent to read `CLAUDE.md`, `DECISIONS.md` and `.claude/settings.json` before it starts.
 - After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour. It first tries the merged result in a separate place; if it finds a problem, it does not merge and reports instead.
 
 ## AI session logs

@@ -24,7 +24,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 3. PostgreSQL: one container, three databases
 
-**Decision:** One PostgreSQL container with a separate database and user for each service. No service can connect to another's database.
+**Decision:** One PostgreSQL container with a separate database and user for each service. `CONNECT` is revoked from `PUBLIC` on each database, so no service can connect to another's.
 
 **Why:** Services must not depend on each other's tables.
 
@@ -56,9 +56,9 @@ These are design decisions, written before the implementation. The README will s
 
 ## 6. No double sending
 
-**Decision:** "The same message" means the same campaign, channel and person, enforced by a unique constraint. If the provider accepts a message but the connection drops, `delivery` retries with the same idempotency key, and the mock provider recognises it and does not send again.
+**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. This covers a dropped connection and a `delivery` crash before the result is saved.
 
-**Why:** After a dropped connection the sender cannot know whether the message was accepted.
+**Why:** In both cases `delivery` cannot know whether the message was accepted.
 
 **Alternative:** Do not retry when the outcome is unknown. This avoids duplicates, but a message the provider never accepted would be lost.
 
@@ -72,7 +72,7 @@ These are design decisions, written before the implementation. The README will s
 
 **Alternative:** Check consent only at approval. Rejected: later withdrawals would be missed.
 
-**Trade-off:** A short window remains until the event arrives. It will be listed in the README limitations.
+**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. This will be listed in the README limitations.
 
 ## 8. Character limits apply after personalization
 
