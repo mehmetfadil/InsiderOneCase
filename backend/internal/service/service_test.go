@@ -72,3 +72,23 @@ func TestServeReturnsListenerFailure(t *testing.T) {
 		t.Fatal("serve = nil, want an error for a closed listener")
 	}
 }
+
+func TestCommands(t *testing.T) {
+	var ran string
+	record := func(name string) func(context.Context) error {
+		return func(context.Context) error { ran = name; return nil }
+	}
+	commands := Commands{"": record("serve"), "migrate": record("migrate")}
+
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{{nil, "serve"}, {[]string{"migrate"}, "migrate"}} {
+		if err := commands.run(context.Background(), tt.args); err != nil || ran != tt.want {
+			t.Errorf("run(%q) ran %q with error %v, want %q", tt.args, ran, err, tt.want)
+		}
+	}
+	if err := commands.run(context.Background(), []string{"migrat"}); err == nil {
+		t.Error("an unknown command must fail instead of starting the service")
+	}
+}

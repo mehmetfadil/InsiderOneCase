@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	service.Main("composer", run)
+	service.Main("composer", service.Commands{"": run})
 }
 
 func run(ctx context.Context) error {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,11 +25,16 @@ const (
 	shutdownTimeout = 8 * time.Second
 )
 
-// Main runs the service until SIGINT or SIGTERM and exits non-zero on failure.
+// Commands maps the first command line argument to what it runs. The empty name
+// is the service itself.
+type Commands map[string]func(ctx context.Context) error
+
+// Main runs the requested command until it returns or gets SIGINT or SIGTERM,
+// and exits non-zero on failure.
 //
 // Called as "<binary> healthcheck <path>" it probes the already running service
 // instead, because the final image has no shell or HTTP client.
-func Main(name string, run func(ctx context.Context) error) {
+func Main(name string, commands Commands) {
 	if len(os.Args) == 3 && os.Args[1] == "healthcheck" {
 		if err := health.Probe("http://127.0.0.1:"+port+os.Args[2], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -41,11 +47,20 @@ func Main(name string, run func(ctx context.Context) error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx); err != nil {
+	if err := commands.run(ctx, os.Args[1:]); err != nil {
 		slog.Error("service failed", "error", err)
 		os.Exit(1)
 	}
 	slog.Info("service stopped")
+}
+
+func (c Commands) run(ctx context.Context, args []string) error {
+	name := strings.Join(args, " ")
+	command, ok := c[name]
+	if !ok {
+		return fmt.Errorf("unknown command %q", name)
+	}
+	return command(ctx)
 }
 
 // Serve serves HTTP until ctx is done, then lets running requests finish.

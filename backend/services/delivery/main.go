@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	service.Main("delivery", run)
+	service.Main("delivery", service.Commands{"": run})
 }
 
 func run(ctx context.Context) error {

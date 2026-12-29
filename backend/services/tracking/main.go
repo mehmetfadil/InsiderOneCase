@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	service.Main("tracking", run)
+	service.Main("tracking", service.Commands{"": run})
 }
 
 func run(ctx context.Context) error {
