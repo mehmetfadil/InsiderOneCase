@@ -500,11 +500,11 @@ func TestUnreachableProviderDoesNotHoldRequestsBack(t *testing.T) {
 	// No machine has an address of this network, so nothing answers.
 	s := newSender(nil, "http://192.0.2.1:8080")
 	began := time.Now()
-	if r := s.send(message{}); r.Status != "" || r.Unknown {
+	if r := s.send(message{}, began); r.Status != "" || r.Unknown {
 		t.Errorf("got %+v, want a retry with a known outcome", r)
 	}
-	if took := time.Since(began); took > time.Second {
-		t.Errorf("gave up after %s, which would let requests pile up", took)
+	if took := time.Since(began); took > slotTolerance+30*time.Millisecond {
+		t.Errorf("gave up after %s, long after the end of the slot", took)
 	}
 }
 

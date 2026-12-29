@@ -11,9 +11,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -77,8 +79,8 @@ func New(db *pgxpool.Pool, baseURL string, retryDelays []time.Duration) *Sender 
 	const timeout = 5 * time.Second
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 2 * maxInFlight
-	// While the provider is unreachable, a long wait for the connection would let
-	// the requests of many slots arrive together once it is back.
+	// While the provider is unreachable, connections that are still being opened
+	// must not pile up. Requests stop waiting for them even earlier, see send.
 	transport.DialContext = (&net.Dialer{Timeout: dialTimeout}).DialContext
 	return &Sender{
 		db: db,
@@ -160,7 +162,7 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 				ready, err := s.prepare(ctx, m, slot)
 				<-waiting
 				if ready {
-					err = s.record(m, s.send(m))
+					err = s.record(m, s.send(m, slot))
 				}
 				if err != nil {
 					// The message becomes due again when its lease ends.
@@ -194,14 +196,26 @@ func (s *Sender) prepare(ctx context.Context, m message, slot time.Time) (ready 
 	return false, errors.Join(err, s.record(m, result{NotSent: true}))
 }
 
-// send makes one request and never logs or returns what the message contains.
-func (s *Sender) send(m message) result {
+// send makes one request, unless there is no connection before the slot is over.
+// It never logs or returns what the message contains.
+func (s *Sender) send(m message, slot time.Time) result {
 	body, err := json.Marshal(map[string]string{
 		"channel": m.Channel, "recipient": m.Recipient, "subject": m.Subject, "body": m.Body})
 	if err != nil {
 		return result{Status: statusFailed, Reason: "invalid message"}
 	}
-	req, err := http.NewRequest(http.MethodPost, s.url, bytes.NewReader(body))
+	// Waiting for a connection must not delay the request past its slot. A connection
+	// that comes later is kept for the next message.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	slotOver := time.AfterFunc(time.Until(slot)+slotTolerance, cancel)
+	defer slotOver.Stop()
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+		connected.Store(true)
+		slotOver.Stop()
+	}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
 	if err != nil {
 		return result{Status: statusFailed, Reason: "invalid message"}
 	}
@@ -219,8 +233,7 @@ func (s *Sender) send(m message) result {
 	resp, err := s.client.Do(req)
 	if err != nil {
 		// Without a connection the provider cannot have accepted the message.
-		var network *net.OpError
-		retry.Unknown = !(errors.As(err, &network) && network.Op == "dial")
+		retry.Unknown = connected.Load()
 		return retry
 	}
 	defer resp.Body.Close()
