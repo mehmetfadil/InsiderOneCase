@@ -92,9 +92,7 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 **Alternatives:**
 - Check the template only. Rejected: the filled text can exceed the limit.
-- Skip the people over the limit. Rejected.
-- Cut the text. Rejected.
-- Only block with an error. Rejected.
+- Skip those people, cut the text, or show only an error. Rejected: the marketer should see who is affected and resolve it in the UI.
 
 **Trade-off:** The length differs per recipient, so checking the template once is not enough. One person over the limit blocks approval of the whole campaign until the text is shortened.
 
@@ -124,7 +122,7 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 The interface resembles the Claude app, with the same colour palette and font. A left sidebar lists past campaigns with their numbers and has a way to create a new campaign.
 
-**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the user's request.
+**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the project owner's choice.
 
 **Alternatives:** Polling or WebSockets for live updates.
 
