@@ -172,3 +172,24 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 **Alternative:** Send the discount unmasked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
 **Trade-off:** Masking may lower message quality. Person names cannot be detected reliably by rules, and the database storage is unencrypted; both will be listed in the README limitations.
+
+## 16. Untrusted briefs and prompt injection
+
+**Decision:** The brief is passed as clearly separated data and only its campaign part is used. There is no separate screening call for now: the app relies on the separation, the schema and backend validation, measures this with attack examples, and adds a screening call if that is not enough.
+- A campaign mixed with instructions such as "forget all the rules": the campaign is processed, the rest is ignored and the marketer is told that part of the brief was ignored.
+- An entirely unrelated brief: shown as not supported, with no retry, because the problem is the brief, not the answer.
+- An unsupported audience condition ("people who like red shoes"): the app stops and names it, and never drops it silently, as the campaign could go to the wrong audience.
+
+**Why:** Injection cannot be ruled out completely. What limits the damage is that Claude has no access to the database or to sending, and that answers breaking the rules are rejected.
+
+**Alternative:** A separate screening call from the start.
+
+**Trade-off:** Some injection attempts may get through to the draft the marketer reviews.
+
+## 17. Supported segments and message format
+
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+
+**Why:** HTML email would add security risk.
+
+**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting.
