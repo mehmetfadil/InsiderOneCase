@@ -2,7 +2,7 @@
 
 A marketer writes a campaign brief in natural language. Claude turns it into an audience segment rule and SMS/email content, the marketer reviews and approves it, and the system sends it through a mock provider while a dashboard shows live delivery status.
 
-These rules apply to the main agent and to every subagent.
+These rules apply to the main agent and to every subagent. `DECISIONS.md` records why the main choices were made, the alternatives and the trade-offs.
 
 ## Status
 
@@ -27,7 +27,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
-- The database engine is PostgreSQL. Each service owns a separate database. No service reads or writes another service's database.
+- One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others.
 - If one service goes down, the others keep working.
 - No Redis for now. Propose it to the user if dependencies or wait times grow.
 
@@ -49,12 +49,14 @@ AI:
 
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
-- Personalization variables such as `{{first_name}}` are supported.
+- Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
 - Generated content is streamed to the UI.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
+- Consent events use their own queue, and an older event never overwrites a newer one. `delivery` checks its local copy right before each send.
 - At most 100 messages per second per channel, in total across all workers.
+- Same message = campaign + channel + person, enforced by a unique constraint. Retries reuse the same idempotency key.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
 - The mock provider sometimes returns errors, delays and 429 responses.
@@ -74,7 +76,7 @@ Operations:
 
 ## Review before every PR
 
-A reviewer subagent reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
 - Is this the shortest and cleanest way to do it?
 - Does it open a security hole?
 - What does it affect in features that already work?
@@ -85,7 +87,7 @@ A reviewer subagent reviews the diff before the PR is opened, and its findings a
 - The main agent only orchestrates. All code is written by subagents.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
 - Tell every subagent to read `CLAUDE.md` and `.claude/settings.json` before it starts.
-- After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour.
+- After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour. It first tries the merged result in a separate place; if it finds a problem, it does not merge and reports instead.
 
 ## AI session logs
 
