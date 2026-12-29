@@ -6,11 +6,7 @@ These rules apply to the main agent and to every subagent.
 
 ## Status
 
-Setup phase: there is no application code yet, so there are no build, run or test commands to list. Add each command here in the same PR that makes it work. Never document a command, path or service that does not exist.
-
-Not decided yet, ask the user before assuming:
-- Service list and boundaries
-- Database engine
+Setup phase: there is no application code yet. The architecture, Docker and product sections below are decided requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Working rules
 
@@ -22,13 +18,26 @@ Not decided yet, ask the user before assuming:
 ## Architecture
 
 - Backend: Go microservices, event-driven over RabbitMQ. Frontend: Vue, component-based.
+- Services form a one-way event chain, `composer -> delivery -> tracking`:
+  - `composer`: briefs, Claude integration, segment rules, users and channel consents, approval
+  - `delivery`: queue consumption, rate limiting, retries, sending to the provider
+  - `tracking`: live delivery status and dashboard data
+- The mock provider is outside the chain and is treated as an external system.
 - Services never call each other directly. They communicate only through asynchronous RabbitMQ events.
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
-- Each service owns a separate database. No service reads or writes another service's database.
+- The database engine is PostgreSQL. Each service owns a separate database. No service reads or writes another service's database.
 - If one service goes down, the others keep working.
 - No Redis for now. Propose it to the user if dependencies or wait times grow.
+
+## Docker requirements
+
+- `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
+- Each Go service has its own multi-stage Dockerfile. Keep final images small.
+- PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
+- A crashed service restarts on its own.
+- Never set `container_name`: `delivery` runs with several replicas.
 
 ## Product requirements
 
@@ -51,7 +60,6 @@ Sending:
 - The mock provider sometimes returns errors, delays and 429 responses.
 
 Operations:
-- `docker compose up` starts everything, including seed data and the mock provider, without a `.env` file.
 - `make test` needs only Docker on the host and no API key.
 - Expose metrics and health check endpoints.
 
@@ -64,10 +72,20 @@ Operations:
 - Never merge a PR without the user's explicit approval of that PR. The user reviews and tests each one. This includes `develop` to `main`.
 - Use merge commits only. Never squash, rebase, amend or force push.
 
+## Review before every PR
+
+A reviewer subagent reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+- Is this the shortest and cleanest way to do it?
+- Does it open a security hole?
+- What does it affect in features that already work?
+- With several replicas, can it exceed the configured limits or process anything twice?
+
 ## Subagents
 
+- The main agent only orchestrates. All code is written by subagents.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
 - Tell every subagent to read `CLAUDE.md` and `.claude/settings.json` before it starts.
+- After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour.
 
 ## AI session logs
 
