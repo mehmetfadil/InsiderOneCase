@@ -4,10 +4,10 @@ package audience
 import (
 	"context"
 	"errors"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
@@ -22,6 +22,10 @@ var (
 	// ErrInvalidPhone means that the phone number is not in the stored form.
 	ErrInvalidPhone = errors.New("the phone number must be +90 followed by 10 digits")
 )
+
+// phoneFormat is also a constraint in the database. Checking it here first keeps
+// invalid rows out of the PostgreSQL log, which would show all their values.
+var phoneFormat = regexp.MustCompile(`^\+90[0-9]{10}$`)
 
 // User is a new user with the full history to store.
 type User struct {
@@ -45,6 +49,9 @@ type Purchase struct {
 // If a user with the same email exists, it changes nothing and returns false.
 // It fails with ErrPhoneTaken or ErrInvalidPhone if the phone cannot be stored.
 func StoreUser(ctx context.Context, db *pgxpool.Pool, u User) (created bool, err error) {
+	if !phoneFormat.MatchString(u.Phone) {
+		return false, ErrInvalidPhone
+	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `
@@ -61,9 +68,6 @@ func StoreUser(ctx context.Context, db *pgxpool.Pool, u User) (created bool, err
 				return ErrPhoneTaken
 			}
 			return err
-		}
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "users_phone_format" {
-			return ErrInvalidPhone
 		}
 		if err != nil {
 			return err

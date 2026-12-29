@@ -107,8 +107,10 @@ func TestUniquePhoneMigrationKeepsSeededUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, db, "users", `SELECT count(*) FROM users`, func(n int) bool { return n == userCount })
-	if _, err := db.Exec(ctx, `UPDATE users SET phone = '+900000000001' WHERE phone = '+900000000002'`); err == nil {
-		t.Error("two users can have the same phone after the migration")
+	for _, phone := range []string{"+900000000001", "00000000001"} { // taken, and the same in another spelling
+		if _, err := db.Exec(ctx, `UPDATE users SET phone = $1 WHERE phone = '+900000000002'`, phone); err == nil {
+			t.Errorf("the database accepts the phone %s for a second user", phone)
+		}
 	}
 }
 
