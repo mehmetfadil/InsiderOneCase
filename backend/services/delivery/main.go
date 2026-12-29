@@ -13,6 +13,7 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/internal/consent"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/internal/sending"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/migrations"
 )
 
@@ -48,6 +49,7 @@ func run(ctx context.Context) error {
 	}
 	defer broker.Close()
 	broker.Go("consent consumer", consent.Consumer(db))
+	broker.Go("message consumer", sending.Consumer(db))
 
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
