@@ -7,20 +7,27 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 )
 
-// ErrNotFound means that there is no such user.
-var ErrNotFound = errors.New("user not found")
+var (
+	// ErrNotFound means that there is no such user.
+	ErrNotFound = errors.New("user not found")
+	// ErrPhoneTaken means that another user has the phone number.
+	ErrPhoneTaken = errors.New("the phone number belongs to another user")
+	// ErrInvalidPhone means that the phone number is not in the stored form.
+	ErrInvalidPhone = errors.New("the phone number must be +90 followed by 10 digits")
+)
 
 // User is a new user with the full history to store.
 type User struct {
 	FirstName, LastName string
 	Email               string // identifies the user, ignoring case
-	Phone               string
+	Phone               string // +90 and 10 digits, unique
 	City                string
 	SMSConsent          bool
 	EmailConsent        bool
@@ -36,16 +43,27 @@ type Purchase struct {
 
 // StoreUser stores a user and the events for their consents in one transaction.
 // If a user with the same email exists, it changes nothing and returns false.
+// It fails with ErrPhoneTaken or ErrInvalidPhone if the phone cannot be stored.
 func StoreUser(ctx context.Context, db *pgxpool.Pool, u User) (created bool, err error) {
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `
 			INSERT INTO users (first_name, last_name, email, phone, city)
 			VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (lower(email)) DO NOTHING
+			ON CONFLICT DO NOTHING
 			RETURNING id`, u.FirstName, u.LastName, u.Email, u.Phone, u.City).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			// The email or the phone exists. Only a new email is an error.
+			var emailExists bool
+			err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT FROM users WHERE lower(email) = lower($1))`, u.Email).Scan(&emailExists)
+			if err == nil && !emailExists {
+				return ErrPhoneTaken
+			}
+			return err
+		}
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "users_phone_format" {
+			return ErrInvalidPhone
 		}
 		if err != nil {
 			return err
