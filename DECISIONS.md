@@ -150,13 +150,21 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 ## 14. When a Claude call fails
 
-**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait. If the Claude API is unreachable while a key is set, an error is shown; the app never switches silently to the mock LLM.
+**Decision:** When an answer is invalid, the first request is followed by up to 5 retries, waiting 1 s, 10 s, 1 min, 5 min and 10 min. If all fail, a clear error and a "try again" button are shown. The retries run in the background: the sidebar shows the campaign as being retried, the marketer does not have to wait on the page, retries continue if the page is closed or the service restarts, and a "try now" button skips the wait.
+
+A call that fails while a key is set is handled by its cause:
+- A refusal or an invalid API key shows an error at once, without retry. A refusal is therefore not retried as an invalid answer.
+- A temporary error, such as overload or an unreachable API, follows the same schedule of 5 retries and then shows an error.
+
+The app never switches silently to the mock LLM.
+
+The text of a rejected answer is not shown. The marketer sees only the reason and that it is being retried. If part of a streamed draft is already visible, the draft is removed and the reason is shown.
 
 **Why:** The retry schedule is the project owner's choice. Silently switching would make fake content look real.
 
-**Alternatives:** 2 quick retries; falling back to the mock LLM.
+**Alternatives:** 2 quick retries; falling back to the mock LLM; showing a rejected text with a label. The last one was not chosen because the wrong text could be copied and used.
 
-**Trade-off:** The waits alone add up to 16 min 11 s, so the final error can still take over 16 minutes to appear, although the marketer does not have to wait on the page.
+**Trade-off:** The waits alone add up to 16 min 11 s, so the final error can still take over 16 minutes to appear, although the marketer does not have to wait on the page. A draft the marketer is reading can disappear.
 
 ## 15. Masking values before they reach Claude
 
