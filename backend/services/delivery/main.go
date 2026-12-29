@@ -9,12 +9,23 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/internal/consent"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/migrations"
 )
 
 func main() {
-	service.Main("delivery", service.Commands{"": run})
+	service.Main("delivery", service.Commands{"": run, "migrate": migrateDatabase})
+}
+
+func migrateDatabase(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	return migrate.Up(ctx, cfg.DatabaseURL, migrations.FS)
 }
 
 func run(ctx context.Context) error {
@@ -36,6 +47,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
+	broker.Go("consent consumer", consent.Consumer(db))
 
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)

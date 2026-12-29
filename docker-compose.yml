@@ -87,15 +87,25 @@ services:
     ports:
       - "127.0.0.1:${COMPOSER_PORT:-8081}:8080"
 
+  delivery-migrate:
+    <<: *migrate
+    build: &delivery-build
+      context: backend
+      dockerfile: services/delivery/Dockerfile
+    environment: &delivery-environment
+      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+
   # Runs several replicas, so it publishes no host port.
   delivery:
     <<: *service
-    build:
-      context: backend
-      dockerfile: services/delivery/Dockerfile
-    environment:
-      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
-      RABBITMQ_URL: *rabbitmq-url
+    build: *delivery-build
+    environment: *delivery-environment
+    depends_on:
+      delivery-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     deploy:
       replicas: 2
 
