@@ -35,7 +35,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 ## Docker requirements
 
 - `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
-- The seed adds only missing records and never changes existing ones, so it cannot restore a withdrawn consent.
+- The seed adds only missing records and never changes existing ones.
 - Each Go service has its own multi-stage Dockerfile. Keep final images small.
 - PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
 - A crashed service restarts on its own.
@@ -58,8 +58,7 @@ Content:
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
-- Consent events use their own queue, and an older event never overwrites a newer one. `delivery` checks its local copy right before each send.
-- Each person + channel consent has a version number that increases by 1 with every change. `delivery` accepts only a greater number than it has.
+- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy right before each send.
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: wait briefly, check again, then record it as skipped.
 - At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
 - Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.

@@ -80,7 +80,7 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
 
-**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. This will be listed in the README limitations.
+**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives later than the brief wait. Both will be listed in the README limitations.
 
 ## 8. Character limits apply after personalization
 
