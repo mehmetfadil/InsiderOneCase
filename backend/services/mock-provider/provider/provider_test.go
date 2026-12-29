@@ -56,25 +56,31 @@ func TestParallelRequestsWithOneKeyAreAcceptedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys")
 	store, _ := start(t, path, Faults{})
 	// Not over HTTP, where the requests rarely overlap.
-	var wg sync.WaitGroup
+	const keys = 100
 	var accepted atomic.Int32
-	for range 50 {
-		wg.Go(func() {
-			isNew, err := store.Accept("a")
-			if err != nil {
-				t.Error(err)
-			}
-			if isNew {
-				accepted.Add(1)
-			}
-		})
+	for i := range keys {
+		begin := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				<-begin
+				isNew, err := store.Accept(strconv.Itoa(i))
+				if err != nil {
+					t.Error(err)
+				}
+				if isNew {
+					accepted.Add(1)
+				}
+			})
+		}
+		close(begin)
+		wg.Wait()
 	}
-	wg.Wait()
-	if n := accepted.Load(); n != 1 {
-		t.Errorf("accepted %d times", n)
+	if n := accepted.Load(); n != keys {
+		t.Errorf("%d keys accepted %d times", keys, n)
 	}
-	if content, _ := os.ReadFile(path); string(content) != "a\n" {
-		t.Errorf("file holds %q", content)
+	if content, _ := os.ReadFile(path); strings.Count(string(content), "\n") != keys {
+		t.Errorf("file holds %d lines, want %d", strings.Count(string(content), "\n"), keys)
 	}
 }
 
