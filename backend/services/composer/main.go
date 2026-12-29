@@ -1,0 +1,46 @@
+// Command composer turns a campaign brief into an approved campaign.
+package main
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+)
+
+func main() {
+	service.Main("composer", run)
+}
+
+func run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	// The pool connects on demand, so a missing database does not stop the service.
+	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	broker, err := rabbitmq.Connect(cfg.RabbitMQURL)
+	if err != nil {
+		return err
+	}
+	defer broker.Close()
+
+	mux := http.NewServeMux()
+	health.RegisterLive(mux)
+	health.RegisterReady(mux, map[string]health.Check{
+		"postgres": db.Ping,
+		"rabbitmq": broker.Ping,
+	})
+	return service.Serve(ctx, mux)
+}
