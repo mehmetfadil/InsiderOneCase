@@ -68,6 +68,10 @@ Sending:
 - The mock provider sometimes returns errors, delays and 429 responses.
 - The mock provider keeps accepted idempotency keys in a small file on a volume, so a restart does not cause a second send.
 
+UI:
+- Resemble the Claude app, with the same colour palette and font.
+- A left sidebar lists past campaigns with their numbers and has a way to create a new campaign.
+
 Operations:
 - `make test` needs only Docker on the host and no API key.
 - Expose metrics and health check endpoints.

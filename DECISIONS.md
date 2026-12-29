@@ -118,11 +118,13 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 **Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This will be listed in the README limitations.
 
-## 11. Frontend stack
+## 11. Frontend stack and interface
 
 **Decision:** Vue 3, TypeScript, Vite and Pinia. Live updates use server-sent events (SSE).
 
-**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser.
+The interface resembles the Claude app, with the same colour palette and font. A left sidebar lists past campaigns with their numbers and has a way to create a new campaign.
+
+**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the user's request.
 
 **Alternatives:** Polling or WebSockets for live updates.
 
