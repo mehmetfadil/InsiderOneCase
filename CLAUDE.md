@@ -25,7 +25,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 - The mock provider is outside the chain and is treated as an external system.
 - Services never call each other directly. They communicate only through asynchronous RabbitMQ events.
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
-- Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ. An event may arrive more than once or out of order, and every consumer must handle both. For `tracking`, the method is not decided yet: ask before coding it.
+- Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ. An event may arrive more than once or out of order, and every consumer must handle both. `tracking` accepts a message status only if its version number is newer than the one it has.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
 - One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others (revoke the default `PUBLIC` `CONNECT` grant).

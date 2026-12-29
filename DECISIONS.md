@@ -136,4 +136,4 @@ The interface resembles the Claude app, with the same colour palette and font. A
 
 **Alternative:** Publish directly after saving. Rejected: a crash between the two steps would lose the event.
 
-**Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. How `tracking` handles repeated or late status events is still to be decided.
+**Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. In `tracking`, each message status carries a version number and only a newer one is accepted, so a repeated or late event changes nothing.
