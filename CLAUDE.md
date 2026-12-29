@@ -128,9 +128,9 @@ Operations:
 - Never merge a PR without the user's explicit approval of that PR. The user reviews and tests each one. This includes `develop` to `main`.
 - Use merge commits only. Never squash, rebase, amend or force push.
 
-## Review before every PR
+## Review every third PR
 
-A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+To save tokens, a reviewer subagent (Opus 5.6) reviews once for every three PRs: before the third is opened, it reviews the changes of all three together, and its findings are resolved first. PRs that were not reviewed say so in their description. This does not replace the user's review. It checks:
 - Is this the shortest and cleanest way to do it?
 - Does it open a security hole?
 - What does it affect in features that already work?
