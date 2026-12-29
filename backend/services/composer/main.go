@@ -12,6 +12,7 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
@@ -55,5 +56,6 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	audience.Register(mux, db)
 	return service.Serve(ctx, mux)
 }
