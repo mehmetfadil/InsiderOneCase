@@ -36,7 +36,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 4. Docker: replicas, migrations and seed
 
-**Decision:** `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. The seed adds only missing records and never changes existing ones.
+**Decision:** The RabbitMQ management UI is reachable only on `127.0.0.1`. `delivery` runs 2 replicas by default. Each service's migrations run in a one-shot container that the service waits for. The seed adds only missing records and never changes existing ones.
 
 **Why:** Multi-worker behaviour is exercised from the start, and replicas never migrate at the same time. Running the seed again cannot restore a withdrawn consent.
 
@@ -108,7 +108,7 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. There is no login.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login.
 
 **Why:** It keeps the work on the core flow.
 
@@ -120,9 +120,9 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 **Decision:** Vue 3, TypeScript, Vite and Pinia. Live updates use server-sent events (SSE).
 
-The interface resembles the Claude app, with the same colour palette and font. A left sidebar lists past campaigns with their numbers and has a way to create a new campaign.
+The interface resembles the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts; Claude's logo and name are not used. A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign.
 
-**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the project owner's choice.
+**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the project owner's choice. The Claude app's own fonts are licensed and cannot go into a public repository.
 
 **Alternatives:** Polling or WebSockets for live updates.
 

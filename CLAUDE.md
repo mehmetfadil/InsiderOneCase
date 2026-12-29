@@ -40,6 +40,7 @@ Setup phase: there is no application code yet. The architecture, Docker and prod
 - PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
 - A crashed service restarts on its own.
 - Never set `container_name`: `delivery` runs with several replicas.
+- The RabbitMQ management UI is reachable only on `127.0.0.1`.
 
 ## Product requirements
 
@@ -55,6 +56,7 @@ Content:
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Generated content is streamed to the UI.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
+- Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked before each send.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
@@ -68,8 +70,8 @@ Sending:
 - The mock provider saves the idempotency key to a file on a volume before it reports success. Saving the key is what counts as accepting the message.
 
 UI:
-- Resemble the Claude app, with the same colour palette and font.
-- A left sidebar lists past campaigns with their numbers and has a way to create a new campaign.
+- Resemble the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts. Do not use Claude's logo or name in the interface branding.
+- A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign.
 
 Operations:
 - `make test` needs only Docker on the host and no API key.
