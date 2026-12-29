@@ -82,11 +82,17 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 
 **Decision:** The 160 (SMS) and 80 (email subject) limits apply to the text after variables such as `{{first_name}}` are filled in.
 
-**Why:** That is the text the recipient gets.
+If anyone's SMS or email subject exceeds the limit once their name is filled in, the approval screen lists those people and shows each one's message in its filled-in form. Approval is not possible while anyone is over the limit, and the backend enforces this too, not only the UI. When the marketer shortens the text, it is checked again.
 
-**Alternative:** Check the template only. Rejected: the filled text can exceed the limit.
+**Why:** That is the text the recipient gets. A limit that holds for "Ali" may not hold for "Mehmet", so the marketer must see this and resolve it in the UI.
 
-**Trade-off:** The length differs per recipient, so checking the template once is not enough.
+**Alternatives:**
+- Check the template only. Rejected: the filled text can exceed the limit.
+- Skip the people over the limit. Rejected.
+- Cut the text. Rejected.
+- Only block with an error. Rejected.
+
+**Trade-off:** The length differs per recipient, so checking the template once is not enough. One person over the limit blocks approval of the whole campaign until the text is shortened.
 
 ## 9. "Last 30 days" in the sample brief
 

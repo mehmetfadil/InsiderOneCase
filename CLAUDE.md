@@ -51,6 +51,7 @@ AI:
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
+- While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages. Check again when the text is shortened. Never skip them or cut the text.
 - Generated content is streamed to the UI.
 
 Sending:
