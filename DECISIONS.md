@@ -66,11 +66,15 @@ These are design decisions, written before the implementation. The README will s
 
 ## 7. Consent withdrawn after approval
 
-**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one.
+**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
+
+The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` waits briefly and checks again, and if there is still no record the message is recorded as skipped.
 
 **Why:** A withdrawal after approval must be respected, and `delivery` cannot call `composer`.
 
-**Alternative:** Check consent only at approval. Rejected: later withdrawals would be missed.
+**Alternatives:**
+- Check consent only at approval. Rejected: later withdrawals would be missed.
+- Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
 
 **Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. This will be listed in the README limitations.
 
