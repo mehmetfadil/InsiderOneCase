@@ -1,0 +1,2 @@
+# LF everywhere: CRLF breaks shell scripts that are mounted into Linux containers.
+* text=auto eol=lf
