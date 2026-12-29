@@ -173,7 +173,7 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Why:** The project owner's reason: AI sometimes mixes up numeric values.
 
-**Alternative:** Send the discount unmasked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
+**Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
 **Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The database storage is unencrypted. These will be listed in the README limitations.
 
