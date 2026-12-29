@@ -9,12 +9,22 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
 
 func main() {
-	service.Main("composer", service.Commands{"": run})
+	service.Main("composer", service.Commands{"": run, "migrate": migrateDatabase})
+}
+
+func migrateDatabase(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	return migrate.Up(ctx, cfg.DatabaseURL, migrations.FS)
 }
 
 func run(ctx context.Context) error {

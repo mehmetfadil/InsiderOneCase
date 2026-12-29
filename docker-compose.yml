@@ -12,6 +12,15 @@ x-service: &service
     rabbitmq:
       condition: service_healthy
 
+# Runs once and exits. The service starts only if it succeeded.
+x-migrate: &migrate
+  command: ["migrate"]
+  healthcheck:
+    disable: true
+  depends_on:
+    postgres:
+      condition: service_healthy
+
 x-rabbitmq-url: &rabbitmq-url amqp://${RABBITMQ_USER:-campaign}:${RABBITMQ_PASSWORD:-campaign}@rabbitmq:5672/
 
 services:
@@ -57,14 +66,24 @@ services:
       start_period: 60s
       start_interval: 2s
 
-  composer:
-    <<: *service
-    build:
+  composer-migrate:
+    <<: *migrate
+    build: &composer-build
       context: backend
       dockerfile: services/composer/Dockerfile
-    environment:
+    environment: &composer-environment
       DATABASE_URL: postgres://composer:${COMPOSER_DB_PASSWORD:-composer}@postgres:5432/composer?pool_max_conns=5
       RABBITMQ_URL: *rabbitmq-url
+
+  composer:
+    <<: *service
+    build: *composer-build
+    environment: *composer-environment
+    depends_on:
+      composer-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${COMPOSER_PORT:-8081}:8080"
 
