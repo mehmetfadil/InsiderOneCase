@@ -14,11 +14,12 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/seed"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
 
 func main() {
-	service.Main("composer", service.Commands{"": run, "migrate": migrateDatabase})
+	service.Main("composer", service.Commands{"": run, "migrate": migrateDatabase, "seed": seedDatabase})
 }
 
 func migrateDatabase(ctx context.Context) error {
@@ -27,6 +28,19 @@ func migrateDatabase(ctx context.Context) error {
 		return err
 	}
 	return migrate.Up(ctx, cfg.DatabaseURL, migrations.FS)
+}
+
+func seedDatabase(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return seed.Run(ctx, db)
 }
 
 func run(ctx context.Context) error {
