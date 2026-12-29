@@ -106,7 +106,7 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. There is no login.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. There is no login.
 
 **Why:** It keeps the work on the core flow.
 

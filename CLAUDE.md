@@ -53,6 +53,7 @@ Content:
 - Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages. Check again when the text is shortened. Never skip them or cut the text.
 - Generated content is streamed to the UI.
+- Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
