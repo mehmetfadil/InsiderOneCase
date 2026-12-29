@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -53,16 +54,25 @@ func expectStatus(t *testing.T, server *httptest.Server, key, body string, want 
 
 func TestParallelRequestsWithOneKeyAreAcceptedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys")
-	_, server := start(t, path, Faults{})
+	store, _ := start(t, path, Faults{})
+	// Not over HTTP, where the requests rarely overlap.
 	var wg sync.WaitGroup
+	var accepted atomic.Int32
 	for range 50 {
 		wg.Go(func() {
-			if resp, err := post(server, "a", validSMS); err != nil || resp.StatusCode != http.StatusOK {
-				t.Errorf("got %v, %v", resp, err)
+			isNew, err := store.Accept("a")
+			if err != nil {
+				t.Error(err)
+			}
+			if isNew {
+				accepted.Add(1)
 			}
 		})
 	}
 	wg.Wait()
+	if n := accepted.Load(); n != 1 {
+		t.Errorf("accepted %d times", n)
+	}
 	if content, _ := os.ReadFile(path); string(content) != "a\n" {
 		t.Errorf("file holds %q", content)
 	}
