@@ -58,7 +58,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 6. No double sending
 
-**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume, so its restart does not cause a second send. This covers a dropped connection and a `delivery` crash before the result is saved.
+**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved.
 
 **Why:** In both cases `delivery` cannot know whether the message was accepted.
 
