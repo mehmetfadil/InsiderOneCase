@@ -46,7 +46,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 5. Rate limit shared through PostgreSQL
 
-**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time.
+**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
 
 **Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds.
 
@@ -58,7 +58,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 6. No double sending
 
-**Decision:** "The same message" means the same campaign, channel and person. A person is a user record, so a phone number is unique per user, like the email, and is stored as `+90` followed by 10 digits. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved.
+**Decision:** "The same message" means the same campaign, channel and person. A unique constraint prevents a second record for it, for example on double approval. Every attempt, from any replica, uses the same idempotency key, and the mock provider does not send a key it has already accepted again. The mock provider keeps accepted keys in a small file on a volume. A message counts as accepted only once its key is saved there, and only then does the provider report success. After a crash before that point, the retry is handled as a new message; after it, the retry is recognised as a duplicate. The idempotency key covers a dropped connection and a `delivery` crash before the result is saved. A person is a user record. A phone number is unique per user, like the email, and is stored as `+90` followed by 10 digits.
 
 **Why:** In both cases `delivery` cannot know whether the message was accepted. Without a unique phone number, one number could get the same campaign SMS twice.
 
@@ -70,7 +70,7 @@ These are design decisions, written before the implementation. The README will s
 
 ## 7. Consent withdrawn after approval
 
-**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before each send; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
+**Decision:** `composer` publishes a consent event. `delivery` keeps a local copy and checks it immediately before every attempt; without consent the message is recorded as skipped. Consent events travel on their own queue, so they never wait behind campaign messages. An older event that arrives out of order never overwrites a newer one: each person and channel consent has a version number that increases by 1 with every change, and `delivery` accepts only a number greater than the one it has.
 
 The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` checks 3 times, 5 seconds apart, and if there is still no record the message is recorded as skipped.
 
@@ -227,3 +227,27 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 **Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
 
 **Trade-off:** Amounts in another currency are not supported.
+
+## 20. Retries and provider errors when sending
+
+**Decision:**
+- Temporary errors (5xx, timeout, connection error): the first attempt plus 5 retries after 1 s, 10 s, 1 min, 5 min and 10 min, each plus a small random extra so that messages are not all retried at the same moment. The waits are configurable and short in tests. After the last retry the message is failed.
+- A 429 does not use up a retry; the whole channel waits for `Retry-After`. A message is tried for at most 30 minutes from its first attempt.
+- Permanent errors, such as an invalid number, fail at once.
+- The provider timeout is 5 s; the retry uses the same idempotency key.
+- If all attempts are used up or the 30 minutes run out, and it is unknown whether the message was accepted, it is failed with the reason "outcome unknown".
+- The mock provider returns 5% temporary errors, 2% 429, 5% delays that sometimes exceed 5 s so that the timeout is exercised, and 1% accepted with a dropped connection. The rates are changeable through environment variables and fixed in tests.
+
+**Why:** The retry schedule is the project owner's choice. The project owner raised the time limit from 15 to 30 minutes, because the waits alone add up to 16 min 11 s and the last retry would never have run.
+
+**Alternative:** Retries after 1, 2, 4, 8 and 16 s.
+
+**Trade-off:** A message can stay unfinished for up to 30 minutes.
+
+## 21. One send event per person and channel
+
+**Decision:** At approval `composer` publishes one event per person and channel with the personalized text. `delivery` still checks consent immediately before every attempt.
+
+**Why:** `delivery` then needs no user data from `composer`.
+
+**Trade-off:** Name, phone number and email address pass through RabbitMQ and are stored in `delivery`'s database. They are never logged.

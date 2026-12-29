@@ -100,14 +100,16 @@ Content:
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
-- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy right before each send.
+- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy immediately before every attempt.
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
 - At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
-- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
-- A phone number is unique per user, like the email, and stored as `+90` and 10 digits.
+- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key. A person is a user record: a phone number is unique per user, like the email, and stored as `+90` and 10 digits.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
-- On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
-- The mock provider sometimes returns errors, delays and 429 responses.
+- At approval `composer` publishes one event per person and channel with the personalized text, so `delivery` needs no user data from `composer`. Never log the name, phone number or email address in it.
+- Temporary errors (5xx, timeout, connection error): the first attempt plus 5 retries after 1 s, 10 s, 1 min, 5 min and 10 min, each plus a small random extra; configurable, short in tests; then failed. Permanent errors (such as an invalid number) fail at once. The provider timeout is 5 s.
+- On a 429, obey `Retry-After` in both formats, seconds and HTTP date: the whole channel waits, and no retry is used up.
+- A message is tried for at most 30 minutes from its first attempt. If it fails and it is unknown whether the provider accepted it, the reason is "outcome unknown".
+- Mock provider rates, changeable through environment variables and fixed in tests: 5% temporary errors, 2% 429, 5% delays that sometimes exceed 5 s, 1% accepted with a dropped connection.
 - The mock provider saves the idempotency key to a file on a volume before it reports success. Saving the key is what counts as accepting the message.
 
 UI:
