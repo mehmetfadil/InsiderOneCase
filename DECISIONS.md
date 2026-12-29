@@ -117,3 +117,11 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 **Alternatives:** Polling or WebSockets for live updates.
 
 **Trade-off:** SSE is one-way; the browser sends its actions as ordinary HTTP requests.
+
+## 12. Outbox for published events
+
+**Decision:** An event is written to the database in the same transaction as the data and then published to RabbitMQ. This is used in `composer` and for `delivery -> tracking`.
+
+**Why:** A crash between saving the data and publishing does not lose the event.
+
+**Trade-off:** An extra table and a small publishing process. An event may be published twice; the unique constraint and the version number prevent double processing.
