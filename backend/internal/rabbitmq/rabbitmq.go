@@ -12,10 +12,10 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const (
-	dialTimeout = 5 * time.Second
-	retryDelay  = 2 * time.Second
-)
+const retryDelay = 2 * time.Second
+
+// dialTimeout is a variable only so that tests can shorten it.
+var dialTimeout = 5 * time.Second
 
 var errNotConnected = errors.New("not connected to RabbitMQ")
 

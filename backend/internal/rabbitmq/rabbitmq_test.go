@@ -43,6 +43,47 @@ func TestConnectWithoutBroker(t *testing.T) {
 	}
 }
 
+func TestCloseDuringHandshakeWithSilentBroker(t *testing.T) {
+	original := dialTimeout
+	dialTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { dialTimeout = original })
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	handshaking := make(chan net.Conn, 1)
+	go func() {
+		server, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		// The client has sent its greeting and now waits for an answer.
+		_, _ = io.CopyN(io.Discard, server, int64(len("AMQP0091")))
+		handshaking <- server
+	}()
+
+	conn, err := Connect("amqp://guest:guest@" + ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case server := <-handshaking:
+		defer server.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the client did not start the handshake")
+	}
+
+	closed := make(chan struct{})
+	go func() { conn.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close hangs while the broker does not answer the handshake")
+	}
+}
+
 func TestConnectRejectsInvalidURLWithoutLeakingIt(t *testing.T) {
 	_, err := Connect("amqp://user:s3cret/x@rabbitmq")
 	if err == nil {
