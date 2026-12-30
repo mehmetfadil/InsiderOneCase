@@ -3,28 +3,23 @@ package consent
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/consumer"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/internal/consumer"
 )
 
 // Queue holds only consent events, so they never wait behind campaign messages.
-var Queue = consumer.Queue{Name: "delivery.consents", Key: events.ConsentChangedKey}
+var Queue = consumer.Queue{Name: "delivery.consents", Exchange: events.ComposerExchange, Key: events.ConsentChangedKey}
 
 const applyTimeout = 5 * time.Second
 
 // Consumer applies consent events to the local copy.
 func Consumer(db *pgxpool.Pool) rabbitmq.Worker {
-	return consumer.Consume(Queue, func(ctx context.Context, body []byte) error {
-		event, err := events.ParseConsentChanged(body)
-		if err != nil {
-			return fmt.Errorf("%w: %w", consumer.ErrMalformed, err)
-		}
+	return consumer.Consume(Queue, events.ParseConsentChanged, func(ctx context.Context, event events.ConsentChanged) error {
 		return apply(ctx, db, event)
 	})
 }
