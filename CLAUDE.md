@@ -6,7 +6,7 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, consent changes that reach `delivery` through an outbox, drafts in `composer` (brief, audience, texts, follow-ups, retries, live updates) and sending from `delivery` to the mock provider exist. There is no approval yet, so nothing publishes approved messages and sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, drafts in `composer` (brief, audience, texts, follow-ups, retries, live updates), sending from `delivery` to the mock provider, live statistics in `tracking` and metrics exist. There is no approval yet, so nothing publishes approved messages and sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
@@ -16,21 +16,23 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - Eval against the real Claude API, costs money and needs `ANTHROPIC_API_KEY`: `docker compose run --rm --build --no-deps composer eval`. Never run it without the user's approval.
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
+- Metrics of one `delivery` replica: `docker compose exec --index 1 delivery /delivery healthcheck /metrics`
 
 ## Layout
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-    - `composer/internal/`: `audience`, `outbox`, `seed`, and for drafts:
+    - `composer/internal/`: `audience`, `seed`, and for drafts:
       - `masking`: values to tokens and back
       - `llm`: Claude client and mock LLM
       - `drafting`: prompts, schemas and validation of answers
       - `campaign`: storage, background worker, live updates and API
       - `eval`: sample briefs with expected results
-    - `delivery/internal/`: `consent`, `consumer`, `sending`
+    - `delivery/internal/`: `consent`, `sending`
+    - `tracking/internal/`: `stats`
     - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
-    - `composer/migrations/`, `delivery/migrations/`: SQL migrations
-  - `internal/`: shared packages `config`, `events`, `health`, `migrate`, `rabbitmq`, `service`, `testenv`
+    - `composer/migrations/`, `delivery/migrations/`, `tracking/migrations/`: SQL migrations
+  - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
 - `infra/postgres/init.sh`: creates the database and user of each service
 - `docker-compose.yml`, `Makefile`, `.env.example`
 - `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runner for `make test`

@@ -127,14 +127,24 @@ services:
     deploy:
       replicas: 2
 
-  tracking:
-    <<: *service
-    build:
+  tracking-migrate:
+    <<: *migrate
+    build: &tracking-build
       context: backend
       dockerfile: services/tracking/Dockerfile
-    environment:
+    environment: &tracking-environment
       DATABASE_URL: postgres://tracking:${TRACKING_DB_PASSWORD:-tracking}@postgres:5432/tracking?pool_max_conns=5
       RABBITMQ_URL: *rabbitmq-url
+
+  tracking:
+    <<: *service
+    build: *tracking-build
+    environment: *tracking-environment
+    depends_on:
+      tracking-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${TRACKING_PORT:-8082}:8080"
 

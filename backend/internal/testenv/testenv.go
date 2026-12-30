@@ -65,6 +65,8 @@ func RabbitMQURL(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The server closes idle connections, which can hit a request that reuses one.
+		req.Close = true
 		password, _ := server.User.Password()
 		req.SetBasicAuth(server.User.Username(), password)
 		resp, err := http.DefaultClient.Do(req)

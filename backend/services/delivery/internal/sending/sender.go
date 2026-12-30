@@ -47,23 +47,12 @@ const (
 	claimAhead  = 50 * time.Millisecond
 	idleWait    = 100 * time.Millisecond
 	busyWait    = 10 * time.Millisecond
-	missedWait  = 10 * time.Second // between warnings about missed slots
+	reportWait  = 10 * time.Second // between send rates and warnings about missed slots
 	settleWait  = time.Second
 	errorWait   = time.Second
 	dialTimeout = 100 * time.Millisecond
 
 	consentChecks = 3
-
-	statusSent   = "sent"
-	statusFailed = "failed"
-
-	reasonNoConsent = "no consent"
-	// An earlier attempt may have reached the user before the consent was withdrawn.
-	reasonNoConsentUnknown = "no consent, earlier attempt outcome unknown"
-	reasonNoRecord         = "no consent record"
-	reasonUnknown          = "outcome unknown"
-	reasonAttempts         = "all attempts failed"
-	reasonTime             = "time limit reached"
 
 	defaultRetryAfter = 5 * time.Second
 	maxRetryAfter     = 24 * time.Hour
@@ -79,6 +68,7 @@ type Sender struct {
 	lease       time.Duration // how long a replica keeps a message it has taken
 	consentWait time.Duration
 	timing      *timing
+	counters    *counters
 }
 
 // New creates a sender for the provider at baseURL. A message gets one attempt
@@ -105,6 +95,7 @@ func New(db *pgxpool.Pool, baseURL string, retryDelays []time.Duration) *Sender 
 		lease:       timeout + databaseTimeout + 5*time.Second,
 		consentWait: 5 * time.Second,
 		timing:      newTiming(),
+		counters:    newCounters(),
 	}
 }
 
@@ -124,7 +115,8 @@ func (s *Sender) Run(ctx context.Context) {
 		}
 	})
 	loops.Go(func() {
-		for sleep(ctx, missedWait) {
+		for began := time.Now(); sleep(ctx, reportWait); began = time.Now() {
+			s.counters.updateRate(time.Since(began))
 			if n := s.timing.missed.Swap(0); n > 0 {
 				slog.Warn("send slots missed, the database or this replica is slow",
 					"slots", n, "lead", s.timing.leadTime().String())
@@ -170,7 +162,9 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 				ready, err := s.prepare(ctx, m, slot)
 				<-waiting
 				if ready {
-					err = s.record(m, s.send(m, slot))
+					r := s.send(m, slot)
+					s.counters.count(m, r)
+					err = s.record(m, r)
 				}
 				if err != nil {
 					// The message becomes due again when its lease ends.
@@ -210,7 +204,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	body, err := json.Marshal(map[string]string{
 		"channel": m.Channel, "recipient": m.Recipient, "subject": m.Subject, "body": m.Body})
 	if err != nil {
-		return result{Status: statusFailed, Reason: "invalid message"}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
 	}
 	// Waiting for a connection must not delay the request past its slot. A connection
 	// that comes later is kept for the next message.
@@ -225,7 +219,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
 	if err != nil {
-		return result{Status: statusFailed, Reason: "invalid message"}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
 	}
 	// With an idempotency key, Go would repeat a failed request by itself, outside
 	// of the rate limit and the consent check. Without GetBody it cannot.
@@ -249,7 +243,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 
 	switch code := resp.StatusCode; {
 	case code >= 200 && code < 300:
-		return result{Status: statusSent, Counted: true}
+		return result{Status: events.StatusSent, Counted: true}
 	case code == http.StatusTooManyRequests:
 		pause := retryAfter(resp.Header, time.Now())
 		slog.Warn("rate limited by the provider", "channel", m.Channel, "pause", pause.String())
@@ -257,7 +251,8 @@ func (s *Sender) send(m message, slot time.Time) result {
 	case code >= 500:
 		return retry
 	default:
-		return result{Status: statusFailed, Counted: true, Reason: fmt.Sprintf("rejected by the provider with HTTP %d", code)}
+		slog.Warn("message rejected by the provider", "id", m.ID, "http_status", code)
+		return result{Status: events.StatusFailed, Counted: true, Reason: events.ReasonPermanentError}
 	}
 }
 

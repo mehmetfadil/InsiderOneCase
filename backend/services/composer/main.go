@@ -15,15 +15,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/campaign"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/eval"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/seed"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
@@ -99,7 +101,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
-	broker.Go("outbox publisher", outbox.Publisher(db))
+	broker.Go("outbox publisher", outbox.Publisher(db, events.ComposerExchange))
 
 	// The mock is used only without a key, never when the API fails.
 	var client llm.Client = llm.Mock{WordDelay: 20 * time.Millisecond}
@@ -119,6 +121,7 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	metrics.Register(mux, outbox.Backlog(db))
 	audience.Register(mux, db)
 	campaign.Register(mux, db, hub, mockAI)
 	if err := service.Serve(ctx, mux); err != nil {
