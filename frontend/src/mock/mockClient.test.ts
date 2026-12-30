@@ -62,6 +62,16 @@ it('keeps the draft when a follow-up asks only for another audience', async () =
   expect(store.blockers).toEqual([])
 })
 
+it('does not approve the older draft after a changed brief fails', async () => {
+  const store = await start(CART_BRIEF)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await settle(store.regenerate('What will the weather be like tomorrow?'))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(store.campaign?.status).toBe('stopped')
+  expect(await settle(store.approve())).toBe(false)
+  expect(store.campaign?.status).toBe('stopped')
+})
+
 it('has a seeded draft that people over the limit block', async () => {
   const store = useCampaignStore()
   await settle(store.open(8))

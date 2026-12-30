@@ -7,7 +7,11 @@
 
 export type Channel = 'sms' | 'email'
 
-/** `draft` means that a complete draft can be reviewed. `stopped` needs the marketer to act. */
+/**
+ * `draft` means that a complete draft can be reviewed. `stopped` needs the marketer to act.
+ * A follow-up that fails for good leaves `draft`, because the draft before it is still valid. A
+ * brief that fails for good, changed or not, leaves `stopped`.
+ */
 export type CampaignStatus = 'generating' | 'retrying' | 'stopped' | 'draft' | 'approved'
 
 /** Messages per channel. Someone who gets both the SMS and the email counts in both. */

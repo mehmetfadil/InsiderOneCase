@@ -129,6 +129,27 @@ it('saves pending edits before it opens another campaign', async () => {
   expect(store.openId).toBeNull()
 })
 
+it('lets the earlier draft be edited and approved after a follow-up fails for good', async () => {
+  const stopped = followUp({ status: 'stopped', content: null, checks: null })
+  fake.getCampaign.mockResolvedValue(campaign({ turns: [turn(), stopped] }))
+  const store = await openStore()
+  expect(store.draft?.id).toBe(1)
+  expect(store.blockers).toEqual([])
+  store.edit('sms', 'mine')
+  expect(await store.approve()).toBe(true)
+  expect(fake.saveContent).toHaveBeenCalledWith(7, 3, expect.objectContaining({ sms: 'mine' }))
+  expect(fake.approve).toHaveBeenCalledWith(7, 4)
+})
+
+it('has no draft to edit after a changed brief fails for good', async () => {
+  const stopped = turn({ id: 2, status: 'stopped', content: null, checks: null })
+  fake.getCampaign.mockResolvedValue(campaign({ status: 'stopped', turns: [turn(), stopped] }))
+  const store = await openStore()
+  expect(store.draft).toBeNull()
+  store.edit('sms', 'mine')
+  expect(store.edits).toBeNull()
+})
+
 describe('the campaign list', () => {
   const oldest = summary({ id: 3, created_at: '2026-12-28T09:00:00Z' })
   // The same moment, written with and without fractions of a second.
