@@ -1,0 +1,176 @@
+package drafting
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
+)
+
+// Audience is what the model found out about a brief.
+type Audience struct {
+	Rule audience.Rule
+	// Tokens are those of the brief, now with their roles.
+	Tokens []masking.Token
+	// IgnoredParts are quotes from the brief. They are set with a Problem too.
+	IgnoredParts []string
+}
+
+type segmentAnswer struct {
+	Request      string   `json:"request"`
+	IgnoredParts []string `json:"ignored_parts"`
+	Audience     string   `json:"audience"`
+	Conditions   []struct {
+		Type       string   `json:"type"`
+		Cities     []string `json:"cities"`
+		Days       int      `json:"days"`
+		Comparison string   `json:"comparison"`
+		Count      *int64   `json:"count"`
+		Amount     string   `json:"amount"`
+	} `json:"conditions"`
+	UnsupportedConditions []string `json:"unsupported_conditions"`
+	Tokens                []struct {
+		Token string       `json:"token"`
+		Role  masking.Role `json:"role"`
+	} `json:"tokens"`
+}
+
+// ReadAudience asks who should get the campaign. It returns a *Problem if the
+// brief cannot be used, and an *llm.Error if there is no valid answer.
+func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) (Audience, error) {
+	if err := checkCurrency(brief.Tokens); err != nil {
+		return Audience{}, err
+	}
+	tokens := []tokenInput{}
+	for _, t := range brief.Tokens {
+		tokens = append(tokens, describe(t))
+	}
+	input, err := encode(map[string]any{"brief": brief.Text, "tokens": tokens})
+	if err != nil {
+		return Audience{}, err
+	}
+	text, err := client.Complete(ctx, llm.Request{
+		Task: llm.TaskSegment, System: segmentPrompt, Input: input, Schema: segmentSchema,
+	}, nil)
+	if err != nil {
+		return Audience{}, err
+	}
+	var answer segmentAnswer
+	if err := decode(text, &answer); err != nil {
+		return Audience{}, err
+	}
+	return checkAudience(answer, brief)
+}
+
+func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
+	result := Audience{Tokens: slices.Clone(brief.Tokens)}
+	var err error
+	if result.IgnoredParts, err = quotes(answer.IgnoredParts, brief.Tokens); err != nil {
+		return result, err
+	}
+	switch answer.Request {
+	case "campaign":
+	case "unrelated":
+		return result, &Problem{Kind: UnsupportedBrief, Message: "This does not describe a campaign, so nothing was written."}
+	default:
+		return result, llm.InvalidAnswer("The answer did not have the required form.")
+	}
+
+	// Reported at once, even if a token is missing from the rest of the answer:
+	// an amount such as "last cart above 500 TL" has no place in it.
+	unsupported, err := quotes(answer.UnsupportedConditions, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	if len(unsupported) > 0 {
+		return result, unsupportedConditions(unsupported)
+	}
+
+	// The model has to say what no conditions means. It never means everyone by itself.
+	switch {
+	case answer.Audience == "missing" && len(answer.Conditions) == 0:
+		return result, &Problem{Kind: MissingAudience, Message: "The brief does not say who should get the campaign."}
+	case answer.Audience == "everyone" && len(answer.Conditions) == 0:
+		result.Rule = audience.Rule{Everyone: true, Conditions: []audience.Condition{}}
+	case answer.Audience == "conditions" && len(answer.Conditions) > 0:
+	default:
+		return result, llm.InvalidAnswer("The answer did not say clearly who gets the campaign.")
+	}
+
+	if err := assignRoles(answer, result.Tokens); err != nil {
+		return result, err
+	}
+	used := map[string]bool{}
+	for _, c := range answer.Conditions {
+		condition := audience.Condition{Type: c.Type, Cities: c.Cities, Days: c.Days, Comparison: c.Comparison, Count: c.Count}
+		if c.Type == audience.TotalSpend {
+			amount := c.Amount
+			if token := findToken(result.Tokens, c.Amount); token != nil {
+				if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
+					return result, llm.InvalidAnswer("The answer used a value of the offer in the audience.")
+				}
+				used[token.Name] = true
+				amount = token.Value
+			} else if !isNumberIn(amount, brief.Text) {
+				return result, llm.InvalidAnswer("The answer used an amount that is not in the brief.")
+			}
+			minor, err := masking.ParseLira(amount)
+			if err != nil {
+				return result, unsupportedConditions([]string{amount})
+			}
+			condition.AmountMinor = &minor
+		}
+		result.Rule.Conditions = append(result.Rule.Conditions, condition)
+	}
+	for _, t := range result.Tokens {
+		if t.Role == masking.RoleAudience && !used[t.Name] {
+			return result, llm.InvalidAnswer("The answer left an amount out of the audience.")
+		}
+	}
+	if result.Rule.Validate() != nil {
+		return result, llm.InvalidAnswer("The answer had an audience that is not valid.")
+	}
+	return result, nil
+}
+
+func unsupportedConditions(conditions []string) *Problem {
+	return &Problem{
+		Kind:       UnsupportedCondition,
+		Message:    "The audience was not selected, because it needs something the system cannot check.",
+		Conditions: conditions,
+	}
+}
+
+// assignRoles requires a role for every token, once.
+func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
+	for _, t := range answer.Tokens {
+		token := findToken(tokens, t.Token)
+		if token == nil || token.Role != "" {
+			return llm.InvalidAnswer("The answer named a value that is not in the brief, or one twice.")
+		}
+		switch t.Role {
+		case masking.RoleAudience, masking.RoleOffer, masking.RoleIgnored:
+			token.Role = t.Role
+		default:
+			return llm.InvalidAnswer("The answer did not have the required form.")
+		}
+	}
+	for i := range tokens {
+		if tokens[i].Role == "" {
+			return llm.InvalidAnswer("The answer did not say what every value in the brief is for.")
+		}
+		// These never belong in a message, whatever the model says.
+		if tokens[i].Kind == masking.NationalID || tokens[i].Kind == masking.Card {
+			tokens[i].Role = masking.RoleIgnored
+		}
+	}
+	return nil
+}
+
+// isNumberIn reports whether a value is only a number, and one of the text.
+func isNumberIn(value, text string) bool {
+	return value != "" && strings.Trim(value, "0123456789.,") == "" && slices.Contains(numbers.FindAllString(text, -1), value)
+}

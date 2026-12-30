@@ -1,0 +1,316 @@
+package drafting
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
+)
+
+// scripted gives one fixed answer, character by character, and keeps the request.
+type scripted struct {
+	answer string
+	calls  int
+	input  string
+}
+
+func (s *scripted) Complete(_ context.Context, request llm.Request, received func(string)) (string, error) {
+	s.calls++
+	s.input = string(request.Input)
+	if !json.Valid(request.Schema) {
+		return "", errors.New("the schema is not valid JSON")
+	}
+	if received != nil {
+		for i := range len(s.answer) {
+			received(s.answer[:i+1])
+		}
+	}
+	return s.answer, nil
+}
+
+// outcome names the result of a call: ok, invalid, or the kind of a problem.
+func outcome(t *testing.T, err error) string {
+	t.Helper()
+	var problem *Problem
+	var failure *llm.Error
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.As(err, &problem):
+		return problem.Kind
+	case errors.As(err, &failure) && failure.Failure == llm.Invalid:
+		return "invalid"
+	}
+	t.Fatalf("unexpected error: %v", err)
+	return ""
+}
+
+// segmentJSON builds an answer from its parts, in the order of the schema.
+func segmentJSON(audience, conditions, unsupported, tokens string) string {
+	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
+		`],"unsupported_conditions":[` + unsupported + `],"tokens":[` + tokens + `]}`
+}
+
+const ankara = `{"type":"city","cities":["Ankara"]}`
+
+func TestReadAudience(t *testing.T) {
+	const (
+		plain = "Remind people in Ankara."
+		offer = "Send people in Ankara 20% off."
+		spent = "Send people who spent over 500 TL 20% off."
+		role  = `{"token":"{{discount_1}}","role":"offer"}`
+		spend = `{"type":"total_spend","comparison":"at_least","amount":"{{amount_1}}"}`
+		both  = `{"token":"{{amount_1}}","role":"audience"},` + role
+	)
+	for _, test := range []struct{ name, brief, answer, want string }{
+		{"conditions", offer, segmentJSON("conditions", ankara, "", role), "ok"},
+		{"everyone", plain, segmentJSON("everyone", "", "", ""), "ok"},
+		{"no conditions, but not said to be everyone", plain, segmentJSON("conditions", "", "", ""), "invalid"},
+		{"everyone with a condition", plain, segmentJSON("everyone", ankara, "", ""), "invalid"},
+		{"missing with a condition", plain, segmentJSON("missing", ankara, "", ""), "invalid"},
+		{"no audience", plain, segmentJSON("missing", "", "", ""), MissingAudience},
+		{"empty answer", plain, `{}`, "invalid"},
+		{"not JSON", plain, `Sure!`, "invalid"},
+		{"text after the JSON", plain, segmentJSON("everyone", "", "", "") + " Done.", "invalid"},
+		{"unknown field", plain, `{"sql":"SELECT 1",` + segmentJSON("everyone", "", "", "")[1:], "invalid"},
+		{"unknown condition", plain, segmentJSON("conditions", `{"type":"age"}`, "", ""), "invalid"},
+		{"days of 0", plain, segmentJSON("conditions", `{"type":"purchased","days":0}`, "", ""), "invalid"},
+		{"token without a role", offer, segmentJSON("conditions", ankara, "", ""), "invalid"},
+		{"unknown token", plain, segmentJSON("conditions", ankara, "", `{"token":"{{discount_7}}","role":"offer"}`), "invalid"},
+		{"token twice", offer, segmentJSON("conditions", ankara, "", role+","+role), "invalid"},
+		{"amount in the audience", spent, segmentJSON("conditions", spend, "", both), "ok"},
+		{"amount dropped from the audience", spent, segmentJSON("conditions", ankara, "", both), "invalid"},
+		{"offer used in the audience", spent, segmentJSON("conditions", spend, "", strings.Replace(both, "audience", "offer", 1)), "invalid"},
+		{"invented amount", spent, segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "900", 1), "", both), "invalid"},
+		{"amount without a currency", "People who spent over 900.", segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "900", 1), "", ""), "ok"},
+		{"invented amount without a currency", "People who spent over 900.", segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "800", 1), "", ""), "invalid"},
+		// The tokens are missing, but asking again would not help.
+		{"unsupported condition with an amount", "People whose last cart was above 500 TL.",
+			segmentJSON("conditions", "", `"last cart was above {{amount_1}}"`, ""), UnsupportedCondition},
+		{"unsupported next to a supported one", offer, segmentJSON("conditions", ankara, `"like shoes"`, role), UnsupportedCondition},
+		{"unrelated", plain, strings.Replace(segmentJSON("missing", "", "", ""), "campaign", "unrelated", 1), UnsupportedBrief},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief))
+			if got := outcome(t, err); got != test.want {
+				t.Errorf("got %s, want %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestUnsupportedConditionIsNamedWithItsValue(t *testing.T) {
+	answer := segmentJSON("conditions", "", `"last cart was above {{amount_1}}"`, "")
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People whose last cart was above 500 TL."))
+	var problem *Problem
+	if !errors.As(err, &problem) || len(problem.Conditions) != 1 || problem.Conditions[0] != "last cart was above 500 TL" || problem.CanRetry {
+		t.Errorf("got %+v", problem)
+	}
+}
+
+func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
+	client := &scripted{}
+	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over 50 dollars."))
+	if outcome(t, err) != UnsupportedCondition || client.calls != 0 {
+		t.Errorf("brief: %v after %d calls", err, client.calls)
+	}
+	_, err = Rewrite(context.Background(), client, Texts{"a", "b", "c"}, "Offer €20 instead", nil)
+	if outcome(t, err) != UnsupportedCondition || client.calls != 0 {
+		t.Errorf("follow-up: %v after %d calls", err, client.calls)
+	}
+}
+
+func TestIdentityNumbersAreAlwaysIgnored(t *testing.T) {
+	brief := masking.Mask("Send people in Ankara a reminder. My ID is 12345678901.")
+	answer := segmentJSON("conditions", ankara, "", `{"token":"{{national_id_1}}","role":"offer"}`)
+	found, err := ReadAudience(context.Background(), &scripted{answer: answer}, brief)
+	if err != nil || len(found.Tokens) != 1 || found.Tokens[0].Role != masking.RoleIgnored {
+		t.Errorf("got %+v, %v", found, err)
+	}
+}
+
+// The values must not be in the request, whatever the call.
+func TestValuesAreNotSent(t *testing.T) {
+	text := "%30 indirim, 750 TL, kod YAZ20, 0532 123 45 67, ali@example.com, https://example.com/x, 12345678901, 4111 1111 1111 1111"
+	secrets := []string{"%30", "750", "YAZ20", "0532", "ali@", "example.com", "12345678901", "4111"}
+	client := &scripted{answer: "{}"}
+	check := func(what string) {
+		t.Helper()
+		if client.input == "" {
+			t.Errorf("%s: nothing was sent", what)
+		}
+		for _, secret := range secrets {
+			if strings.Contains(client.input, secret) {
+				t.Errorf("%s: %q was sent", what, secret)
+			}
+		}
+		client.input = ""
+	}
+	ctx, brief := context.Background(), masking.Mask(text)
+	_, _ = ReadAudience(ctx, client, brief)
+	check("audience")
+	_, _ = Write(ctx, client, brief, func(Texts) {})
+	check("messages")
+	_, _ = Rewrite(ctx, client, Texts{SMS: text, EmailSubject: text, EmailBody: text}, text, func(Texts) {})
+	check("follow-up")
+}
+
+func textsJSON(t *testing.T, texts Texts) string {
+	t.Helper()
+	encoded, err := json.Marshal(texts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
+func TestWrite(t *testing.T) {
+	// One offer of each kind, one audience amount and one ignored link.
+	brief := masking.Mask("20% off with code YAZ20, was 900 TL, see https://example.com within 7 days. For people who spent 500 TL. https://evil.example")
+	roles := map[string]masking.Role{"amount_2": masking.RoleAudience, "link_2": masking.RoleIgnored}
+	for i, token := range brief.Tokens {
+		brief.Tokens[i].Role = masking.RoleOffer
+		if role, ok := roles[token.Name]; ok {
+			brief.Tokens[i].Role = role
+		}
+	}
+	good := Texts{
+		SMS:          "Hi {{first_name}}, {{discount_1}} off with {{coupon_1}}, was {{amount_1}}.",
+		EmailSubject: "For you",
+		EmailBody:    "Hi {{first_name}} {{last_name}},\n{{discount_1}} off with {{coupon_1}}, was {{amount_1}}. 7 days in {{city}}: {{link_1}}",
+	}
+	sms := func(text string) Texts { t := good; t.SMS = text; return t }
+	subject := func(text string) Texts { t := good; t.EmailSubject = text; return t }
+	body := func(old, new string) Texts {
+		t := good
+		t.EmailBody = strings.Replace(t.EmailBody, old, new, 1)
+		return t
+	}
+	for _, test := range []struct {
+		name  string
+		texts Texts
+		want  string
+	}{
+		{"valid", good, "ok"},
+		{"SMS without the discount", sms("Hi, {{coupon_1}}, was {{amount_1}}"), "invalid"},
+		{"SMS without the price", sms("Hi, {{coupon_1}}, {{discount_1}}"), "invalid"},
+		{"SMS without the coupon", sms("Hi, {{discount_1}}, was {{amount_1}}"), "invalid"},
+		{"email without the price", body("{{amount_1}}", "more"), "invalid"},
+		{"email without the link", body("{{link_1}}", "our shop"), "invalid"},
+		{"audience amount in the SMS", sms(good.SMS + " {{amount_2}}"), "invalid"},
+		{"audience amount in the subject", subject("{{amount_2}}"), "invalid"},
+		{"ignored link in the email", body("{{link_1}}", "{{link_1}} {{link_2}}"), "invalid"},
+		{"Turkish suffix", sms(good.SMS + " {{discount_1}}'a varan"), "invalid"},
+		{"suffix without an apostrophe", sms(good.SMS + " {{discount_1}}lik"), "invalid"},
+		{"digit in front", sms(good.SMS + " 7{{discount_1}}"), "invalid"},
+		{"second percent sign", sms(good.SMS + " {{discount_1}}%"), "invalid"},
+		{"percent sign in front", sms(good.SMS + " %{{discount_1}}"), "invalid"},
+		{"second currency", sms(good.SMS + " {{amount_1}} TL"), "invalid"},
+		{"unknown token", sms(good.SMS + " {{discount_2}}"), "invalid"},
+		{"unknown variable", sms(good.SMS + " {{phone}}"), "invalid"},
+		{"single braces", sms(good.SMS + " {name}"), "invalid"},
+		{"number from the brief", sms(good.SMS + " 7 days"), "ok"},
+		{"invented number", sms(good.SMS + " 3 days"), "invalid"},
+		{"invented link", sms(good.SMS + " www.other.example"), "invalid"},
+		{"invented coupon", sms(good.SMS + " code WELCOME"), "invalid"},
+		{"empty subject", subject(" "), "invalid"},
+		{"two lines in the subject", subject("a\nb"), "invalid"},
+		{"SMS over the limit", sms(good.SMS + strings.Repeat("x", 130)), "invalid"},
+		{"subject over the limit", subject(strings.Repeat("ş", 81)), "invalid"},
+		{"subject at the limit", subject(strings.Repeat("ş", 80)), "ok"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := Write(context.Background(), &scripted{answer: textsJSON(t, test.texts)}, brief, func(Texts) {})
+			if outcome(t, err) != test.want {
+				t.Fatalf("got %v, want %s", err, test.want)
+			}
+			if err != nil {
+				if strings.Contains(err.Error(), "YAZ20") || strings.Contains(err.Error(), "Hi") {
+					t.Errorf("the error quotes a message: %v", err)
+				}
+			} else if !strings.Contains(got.SMS, "20% off with YAZ20, was 900 TL") || !strings.Contains(got.SMS, "{{first_name}}") {
+				t.Errorf("SMS: %s", got.SMS)
+			}
+		})
+	}
+}
+
+func TestStreamNeverShowsPartOfAToken(t *testing.T) {
+	brief := masking.Mask("20% off")
+	brief.Tokens[0].Role = masking.RoleOffer
+	texts := Texts{SMS: "Hi \"{{first_name}}\" 🎉 {{discount_1}} off", EmailSubject: "Şans", EmailBody: "{{discount_1}}\nBye"}
+	// Escaped, so that the stream also cuts through escape sequences.
+	answer := strings.NewReplacer("🎉", `\ud83c\udf89`, "Ş", `\u015e`).Replace(textsJSON(t, texts))
+	want := Texts{SMS: "Hi \"{{first_name}}\" 🎉 20% off", EmailSubject: "Şans", EmailBody: "20%\nBye"}
+	var last Texts
+	got, err := Write(context.Background(), &scripted{answer: answer}, brief, func(texts Texts) {
+		for _, field := range [][3]string{
+			{last.SMS, texts.SMS, want.SMS}, {last.EmailSubject, texts.EmailSubject, want.EmailSubject}, {last.EmailBody, texts.EmailBody, want.EmailBody},
+		} {
+			if !strings.HasPrefix(field[1], field[0]) || !strings.HasPrefix(field[2], field[1]) {
+				t.Fatalf("shown %q after %q", field[1], field[0])
+			}
+			if strings.Count(field[1], "{{") != strings.Count(field[1], "}}") {
+				t.Fatalf("part of a token is shown: %q", field[1])
+			}
+		}
+		last = texts
+	})
+	if err != nil || got != want || last != want {
+		t.Errorf("got %+v, last shown %+v, %v", got, last, err)
+	}
+}
+
+func rewriteJSON(t *testing.T, result string, audience bool, use string, texts Texts) string {
+	t.Helper()
+	flag := "false"
+	if audience {
+		flag = "true"
+	}
+	return `{"result":"` + result + `","audience_change_requested":` + flag + `,"ignored_parts":[],"token_use":[` + use + `],` + textsJSON(t, texts)[1:]
+}
+
+func TestRewrite(t *testing.T) {
+	current := Texts{SMS: "Hi, 20% off", EmailSubject: "For you", EmailBody: "Get 20% off now"}
+	masked := Texts{SMS: "Hi, {{discount_1}} off", EmailSubject: "For you", EmailBody: "Get {{discount_1}} off now"}
+	replaced := Texts{SMS: "Hi, {{discount_2}} off", EmailSubject: "For you", EmailBody: "Get {{discount_2}} off now"}
+	use := func(token, sms, body string) string {
+		return `{"token":"{{` + token + `}}","sms":` + sms + `,"email_subject":false,"email_body":` + body + `}`
+	}
+	keep, swap := use("discount_1", "true", "true"), use("discount_1", "false", "false")+","+use("discount_2", "true", "true")
+
+	for _, test := range []struct {
+		name, request, answer, want string
+		changed, refused            bool
+		sms                         string
+	}{
+		{"new discount", "Make it 30%", rewriteJSON(t, "changed", false, swap, replaced), "ok", true, false, "Hi, 30% off"},
+		{"new subject", "Change the subject", rewriteJSON(t, "changed", false, keep, Texts{masked.SMS, "Hello", masked.EmailBody}), "ok", true, false, current.SMS},
+		{"only another audience", "Send it to everyone", rewriteJSON(t, "unchanged", true, keep, masked), "ok", false, true, current.SMS},
+		{"nothing changed", "Fine", rewriteJSON(t, "changed", false, keep, masked), "ok", false, false, current.SMS},
+		{"unrelated", "What is the weather?", rewriteJSON(t, "unrelated", false, keep, masked), UnsupportedBrief, false, false, current.SMS},
+		{"reported use is not true", "Make it 30%", rewriteJSON(t, "changed", false, swap, masked), "invalid", false, false, ""},
+		{"value not reported", "Make it 30%", rewriteJSON(t, "changed", false, keep, masked), "invalid", false, false, ""},
+		{"identity number used", "My ID is 12345678901",
+			rewriteJSON(t, "changed", false, keep+","+use("national_id_1", "true", "false"), Texts{masked.SMS + " {{national_id_1}}", "x", masked.EmailBody}), "invalid", false, false, ""},
+		{"invented number", "Shorter", rewriteJSON(t, "changed", false, keep, Texts{masked.SMS + " 5 days", "x", masked.EmailBody}), "invalid", false, false, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			streamed := false
+			got, err := Rewrite(context.Background(), &scripted{answer: test.answer}, current, test.request, func(Texts) { streamed = true })
+			if outcome(t, err) != test.want {
+				t.Fatalf("got %v, want %s", err, test.want)
+			}
+			if got.Changed != test.changed || got.AudienceChangeRefused != test.refused || got.Texts.SMS != test.sms {
+				t.Errorf("got %+v", got)
+			}
+			if (test.refused || test.want == UnsupportedBrief) && streamed {
+				t.Error("streamed texts although nothing changes")
+			}
+		})
+	}
+}
