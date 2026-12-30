@@ -69,10 +69,17 @@ export function applyDelta(campaign: Campaign, delta: ContentDelta): void {
   turn.content[delta.field] += delta.text
 }
 
-/** Replaces the entry of the same campaign, or adds it. Newest first. */
+/** Newest first. The creation time never changes, so later updates keep the order. */
+export function newestFirst(summaries: CampaignSummary[]): CampaignSummary[] {
+  return summaries.toSorted(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
+  )
+}
+
+/** Replaces the entry of the same campaign, or adds it. */
 export function mergeSummary(
   summaries: CampaignSummary[],
   summary: CampaignSummary,
 ): CampaignSummary[] {
-  return [...summaries.filter(({ id }) => id !== summary.id), summary].sort((a, b) => b.id - a.id)
+  return newestFirst([...summaries.filter(({ id }) => id !== summary.id), summary])
 }

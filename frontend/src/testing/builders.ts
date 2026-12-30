@@ -1,4 +1,4 @@
-import type { Campaign, Content, Recipient, Turn } from '../api/types'
+import type { Campaign, CampaignSummary, Content, Recipient, Turn } from '../api/types'
 
 export const ali: Recipient = { user_id: 1, first_name: 'Ali', last_name: 'Ak', city: 'İzmir' }
 export const longName: Recipient = {
@@ -57,6 +57,18 @@ export function campaign(change: Partial<Campaign> = {}): Campaign {
     approved_at: null,
     version: 3,
     turns: [turn()],
+    ...change,
+  }
+}
+
+export function summary(change: Partial<CampaignSummary> = {}): CampaignSummary {
+  return {
+    id: 7,
+    title: 'A brief',
+    status: 'draft',
+    created_at: '2026-12-30T09:00:00Z',
+    recipients: { sms: 6, email: 8 },
+    next_attempt_at: null,
     ...change,
   }
 }

@@ -10,6 +10,7 @@ import {
   currentDraft,
   isNewer,
   mergeSummary,
+  newestFirst,
   sameTexts,
   textsOf,
 } from '../domain/campaign'
@@ -69,7 +70,7 @@ export const useCampaignStore = defineStore('campaigns', () => {
     stopWatching?.()
     stopWatching = api().watchCampaigns(id, {
       onConnection: (value) => (connection.value = value),
-      onCampaigns: (list) => (summaries.value = list.toSorted((a, b) => b.id - a.id)),
+      onCampaigns: (list) => (summaries.value = newestFirst(list)),
       onSummary: (summary) => (summaries.value = mergeSummary(summaries.value ?? [], summary)),
       onCampaign: (value) => receive(value, 'stream'),
       onContentDelta: (delta) => campaign.value && applyDelta(campaign.value, delta),

@@ -1,9 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, type ApiClient, type CampaignHandlers } from '../api/client'
 import { setApi } from '../api/instance'
-import { campaign, content, followUp, turn } from '../testing/builders'
+import { campaign, content, followUp, summary, turn } from '../testing/builders'
 import { useCampaignStore } from './campaigns'
 
 let handlers: CampaignHandlers
@@ -127,4 +127,35 @@ it('saves pending edits before it opens another campaign', async () => {
   await store.open(null)
   expect(fake.saveContent).toHaveBeenCalledWith(7, 3, expect.objectContaining({ sms: 'mine' }))
   expect(store.openId).toBeNull()
+})
+
+describe('the campaign list', () => {
+  const oldest = summary({ id: 3, created_at: '2026-12-28T09:00:00Z' })
+  // The same moment, written with and without fractions of a second.
+  const middle = summary({ id: 1, created_at: '2026-12-29T09:00:00Z' })
+  const middleLaterId = summary({ id: 2, created_at: '2026-12-29T09:00:00.000Z' })
+
+  async function openList() {
+    const store = await openStore()
+    handlers.onCampaigns([middle, oldest, middleLaterId])
+    return { store, ids: () => store.summaries?.map(({ id }) => id) }
+  }
+
+  it('is sorted by creation time, then ID, newest first', async () => {
+    const { ids } = await openList()
+    expect(ids()).toEqual([2, 1, 3])
+  })
+
+  it('shows a new campaign at the top', async () => {
+    const { ids } = await openList()
+    handlers.onSummary(summary({ id: 4, created_at: '2026-12-30T09:00:00Z' }))
+    expect(ids()).toEqual([4, 2, 1, 3])
+  })
+
+  it('keeps its order when a campaign changes', async () => {
+    const { store, ids } = await openList()
+    handlers.onSummary({ ...oldest, status: 'approved' })
+    expect(ids()).toEqual([2, 1, 3])
+    expect(store.summaries?.at(-1)?.status).toBe('approved')
+  })
 })
