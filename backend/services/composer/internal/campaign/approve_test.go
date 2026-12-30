@@ -174,9 +174,15 @@ func TestApprovalChecksTheCurrentPeople(t *testing.T) {
 
 func TestApprovalNeedsRecipients(t *testing.T) {
 	f := setup(t, nil)
-	c := f.draft(goodTexts)
-	f.exec(`UPDATE consents SET granted = false`)
+	c := f.draft(drafting.Texts{SMS: "a", EmailSubject: "b"})
+	f.exec(`UPDATE consents SET granted = false WHERE channel = 'email'`)
 	_, err := f.approve(ctx, c.ID, c.Version)
+	f.refused("approval_blocked", err) // the empty body, although nobody would get it
+	f.notApproved(c.ID)
+
+	c = f.must(f.saveContent(ctx, c.ID, c.Version, goodTexts))
+	f.exec(`UPDATE consents SET granted = false`)
+	_, err = f.approve(ctx, c.ID, c.Version)
 	f.refused("approval_blocked", err)
 	f.notApproved(c.ID)
 }

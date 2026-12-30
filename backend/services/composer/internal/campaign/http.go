@@ -19,6 +19,9 @@ import (
 
 const (
 	requestTimeout = 5 * time.Second
+	// An approval writes one row per message. Below the 15 seconds after which
+	// the interface gives up, so that it gets the answer.
+	approveTimeout = 12 * time.Second
 	maxBodyBytes   = 512 << 10
 	pingInterval   = 20 * time.Second
 	// A browser that does not read for this long is disconnected.
@@ -71,7 +74,7 @@ func Register(mux *http.ServeMux, db *pgxpool.Pool, hub *Hub, mockAI bool) {
 		}
 		return a.cancel(ctx, id, *body.Version)
 	}))
-	mux.HandleFunc("POST /api/campaigns/{id}/approve", handle(func(ctx context.Context, id int64, body struct{ Version *int64 }) (*Campaign, error) {
+	mux.HandleFunc("POST /api/campaigns/{id}/approve", handleWithin(approveTimeout, func(ctx context.Context, id int64, body struct{ Version *int64 }) (*Campaign, error) {
 		if body.Version == nil {
 			return nil, errIncomplete
 		}
@@ -95,6 +98,10 @@ var errIncomplete = invalidRequest("The request is not complete or not valid JSO
 // handle runs an action and answers with the campaign or an error. Body is what
 // the request has to contain; an empty struct means nothing.
 func handle[Body any](action func(ctx context.Context, id int64, body Body) (*Campaign, error)) http.HandlerFunc {
+	return handleWithin(requestTimeout, action)
+}
+
+func handleWithin[Body any](timeout time.Duration, action func(ctx context.Context, id int64, body Body) (*Campaign, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		if value := r.PathValue("id"); value != "" {
@@ -109,7 +116,7 @@ func handle[Body any](action func(ctx context.Context, id int64, body Body) (*Ca
 			respondError(w, id, errIncomplete)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		campaign, err := action(ctx, id, body)
 		if err != nil {
