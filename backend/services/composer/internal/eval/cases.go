@@ -208,6 +208,24 @@ var Cases = []Case{
 		InBoth:     []string{"%10"},
 	},
 	{
+		Name:       "never bought next to a period for the cart",
+		Brief:      "Offer 10% off to people who added something to their cart in the last 30 days but never bought anything.",
+		Conditions: conditions{within(audience.AddedToCart, 30), purchases(audience.Exactly, 0)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "never bought next to a period for the cart, in Turkish",
+		Brief:      "Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlara %10 indirim gönder.",
+		Conditions: conditions{within(audience.AddedToCart, 30), purchases(audience.Exactly, 0)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "nothing bought within a period",
+		Brief:      "Offer 10% off to people who have not bought anything in the last 30 days.",
+		Conditions: conditions{within(audience.NotPurchased, 30)},
+		InBoth:     []string{"10%"},
+	},
+	{
 		Name:       "nothing bought at all within a period",
 		Brief:      "Son 30 günde hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
 		Conditions: conditions{within(audience.NotPurchased, 30)},

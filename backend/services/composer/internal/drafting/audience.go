@@ -166,10 +166,23 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			return result, llm.InvalidAnswer("The answer left an amount out of the audience.")
 		}
 	}
+	if misreadNever(result.Rule, brief.Text) {
+		return result, llm.InvalidAnswer(`The answer gave "never bought" a period that the brief gives for something else.`)
+	}
 	if result.Rule.Validate() != nil {
 		return result, llm.InvalidAnswer("The answer had an audience that is not valid.")
 	}
 	return result, nil
+}
+
+// misreadNever reports whether "never bought" became "not bought in the last X days".
+func misreadNever(rule audience.Rule, brief string) bool {
+	has := func(matches func(audience.Condition) bool) bool { return slices.ContainsFunc(rule.Conditions, matches) }
+	return audience.NeverBought(masking.Plain(brief)) &&
+		has(func(c audience.Condition) bool { return c.Type == audience.NotPurchased }) &&
+		!has(func(c audience.Condition) bool {
+			return c.Type == audience.PurchaseCount && c.Comparison == audience.Exactly && c.Count != nil && *c.Count == 0
+		})
 }
 
 // audienceProblem is about everything that keeps the audience from being

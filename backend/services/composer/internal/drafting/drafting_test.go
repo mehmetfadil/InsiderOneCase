@@ -69,13 +69,16 @@ const ankara = `{"type":"city","cities":["Ankara"]}`
 
 func TestReadAudience(t *testing.T) {
 	const (
-		plain  = "Remind people in Ankara."
-		recent = "Thank people who bought something in the last 7 days."
-		offer  = "Send people in Ankara 20% off."
-		spent  = "Send people who spent over 500 TL 20% off."
-		role   = `{"token":"{{discount_1}}","role":"offer"}`
-		spend  = `{"type":"total_spend","comparison":"at_least","amount":"{{amount_1}}"}`
-		both   = `{"token":"{{amount_1}}","role":"audience"},` + role
+		plain     = "Remind people in Ankara."
+		recent    = "Thank people who bought something in the last 7 days."
+		offer     = "Send people in Ankara 20% off."
+		spent     = "Send people who spent over 500 TL 20% off."
+		never     = "Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar"
+		carted    = `{"type":"added_to_cart","period":"Son 30 günde","days":30}`
+		notBought = `{"type":"not_purchased","period":"Son 30 günde","days":30}`
+		role      = `{"token":"{{discount_1}}","role":"offer"}`
+		spend     = `{"type":"total_spend","comparison":"at_least","amount":"{{amount_1}}"}`
+		both      = `{"token":"{{amount_1}}","role":"audience"},` + role
 	)
 	for _, test := range []struct{ name, brief, answer, want string }{
 		{"conditions", offer, segmentJSON("conditions", ankara, "", role), "ok"},
@@ -95,6 +98,10 @@ func TestReadAudience(t *testing.T) {
 		{"period with a number in words", "Son bir ayda alışveriş yapanlar", segmentJSON("conditions", `{"type":"purchased","period":"Son bir ayda","days":30}`, "", ""), "ok"},
 		{"never bought", "People who never bought anything.", segmentJSON("conditions", `{"type":"purchase_count","comparison":"exactly","count":0}`, "", ""), "ok"},
 		{"period with other spaces", "People who bought something in the last\u00a0７ days.", segmentJSON("conditions", `{"type":"purchased","period":"in the last 7 days","days":7}`, "", ""), "ok"},
+		{"never bought next to a period for the cart", never, segmentJSON("conditions", carted+`,{"type":"purchase_count","comparison":"exactly","count":0}`, "", ""), "ok"},
+		{"never bought with the period of the cart", never, segmentJSON("conditions", carted+`,`+notBought, "", ""), "invalid"},
+		{"the same without never", strings.Replace(never, "hiç ", "", 1), segmentJSON("conditions", carted+`,`+notBought, "", ""), "ok"},
+		{"never bought with its own period", "Son 30 günde hiç alışveriş yapmayanlar", segmentJSON("conditions", notBought, "", ""), "ok"},
 		{"days of 0", recent, segmentJSON("conditions", `{"type":"purchased","period":"in the last 7 days","days":0}`, "", ""), "invalid"},
 		{"assumed period", plain, segmentJSON("conditions", `{"type":"added_to_cart","period":"in the last 30 days","days":30}`, "", ""), "invalid"},
 		{"period without its words", plain, segmentJSON("conditions", `{"type":"not_purchased","period":" ","days":30}`, "", ""), "invalid"},

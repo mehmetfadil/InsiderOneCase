@@ -99,8 +99,11 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 ## 9. "Last 30 days" in the sample brief
 
 **Decision:** It covers both conditions: added to cart in the last 30 days, and no purchase in the last 30 days.
+- "Never" and "hiç" always mean 0 purchases ever, also next to a period for another action: "added to cart in the last 30 days but never bought anything" and "son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar" are a cart condition of 30 days and 0 purchases ever.
+- A period that belongs to the purchase itself stays its period: "has not bought anything in the last 30 days" and "son 30 günde hiç alışveriş yapmayanlar" mean no purchase in the last 30 days.
+- The backend looks for these phrases itself. It rejects an answer that gives "never bought" the period of another action.
 
-**Why:** The sentence can be read more than one way, so one reading is fixed.
+**Why:** The sentence can be read more than one way, so one reading is fixed. "Never" says more than the period next to it (decision of the project owner).
 
 **Alternative:** Apply the period to only one of the two conditions.
 
@@ -175,12 +178,14 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 ## 15. Masking values before they reach Claude
 
 **Decision:** Before the call, the backend replaces values with numbered tokens such as `{{discount_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
-- Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
+- Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik), card and bank account (IBAN) numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
+- Values are searched in a copy of the text with plain spaces, dashes, quotes and digits and without invisible characters, so that a no-break space or a full-width digit does not hide a value. The stored value is the original spelling.
+- An amount with another number or a multiplier directly next to it ("1234 500 TL", "iki bin 500 TL") may be only a part of what was meant. It stops the brief before the call with its own problem, because Claude sees only a token and could not notice.
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
 - Token names are in English (`discount`, `amount`, `coupon` and so on), whatever the language of the brief. The marketer never sees them.
 - Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. The supported personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in the brief. Before the call, the backend removes the braces from any other typed `{{...}}`, so it is plain text and cannot be mistaken for a token; the stored brief stays unchanged.
-- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID and card numbers always are; otherwise a link in an injected sentence could become required in every email.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID, card and bank account numbers always are; otherwise a link in an injected sentence could become required in every email. Any other token may be "ignored" only if Claude quotes it in an ignored part, which the marketer sees, so an offer cannot disappear silently.
 - Each occurrence in the brief gets its own token, so equal amounts can have different roles. A token used in the segment rule must be marked audience, and every audience token must be used in the rule.
 - An amount in an unsupported condition ("last cart above 500 TL") has no place in the rule. The unsupported condition is reported at once, although the token is then missing.
 - Audience and ignored tokens must not appear in the messages: in "20% off for people who spent over 500 TL", the token for 500 TL belongs to the audience. The check is on tokens, not values, so an offer may have the same value.
