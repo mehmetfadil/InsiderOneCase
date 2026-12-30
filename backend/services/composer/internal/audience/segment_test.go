@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/testenv"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
@@ -32,14 +31,12 @@ func TestSegments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	names := func(list []Recipient, err error) []string {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
+	names := func(contacts []Contact, agreed func(Contact) bool) []string {
 		var result []string
-		for _, r := range list {
-			result = append(result, r.FirstName)
+		for _, c := range contacts {
+			if agreed(c) {
+				result = append(result, c.FirstName)
+			}
 		}
 		return result
 	}
@@ -78,10 +75,19 @@ func TestSegments(t *testing.T) {
 			if want := (Recipients{len(test.sms), len(test.email)}); segment.Matched != test.matched || segment.Recipients != want {
 				t.Errorf("got %d matched and %+v, want %d and %+v", segment.Matched, segment.Recipients, test.matched, want)
 			}
-			if got := names(ListRecipients(ctx, db, test.rule, events.ChannelSMS)); !slices.Equal(got, test.sms) {
+			contacts, err := ListContacts(ctx, db, test.rule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range contacts {
+				if c.Email != c.FirstName+"@example.com" || !phoneFormat.MatchString(c.Phone) || c.City == "" || !c.SMSConsent && !c.EmailConsent {
+					t.Errorf("wrong contact: %+v", c)
+				}
+			}
+			if got := names(contacts, func(c Contact) bool { return c.SMSConsent }); !slices.Equal(got, test.sms) {
 				t.Errorf("SMS: got %v, want %v", got, test.sms)
 			}
-			if got := names(ListRecipients(ctx, db, test.rule, events.ChannelEmail)); !slices.Equal(got, test.email) {
+			if got := names(contacts, func(c Contact) bool { return c.EmailConsent }); !slices.Equal(got, test.email) {
 				t.Errorf("email: got %v, want %v", got, test.email)
 			}
 		})

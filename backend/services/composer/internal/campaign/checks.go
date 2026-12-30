@@ -37,30 +37,37 @@ type ChangedValue struct {
 
 // check compares texts with the people who would get them now and with the brief.
 func check(ctx context.Context, db *pgxpool.Pool, rule audience.Rule, brief []masking.Token, texts drafting.Texts) (*Checks, error) {
-	bySMS, err := audience.ListRecipients(ctx, db, rule, events.ChannelSMS)
+	people, err := audience.ListContacts(ctx, db, rule)
 	if err != nil {
 		return nil, err
 	}
-	byEmail, err := audience.ListRecipients(ctx, db, rule, events.ChannelEmail)
-	if err != nil {
-		return nil, err
-	}
+	return compare(texts, people, brief), nil
+}
+
+func compare(texts drafting.Texts, people []audience.Contact, brief []masking.Token) *Checks {
 	return &Checks{
-		SMS:          checkLength(texts.SMS, bySMS, drafting.SMSLimit),
-		EmailSubject: checkLength(texts.EmailSubject, byEmail, drafting.EmailSubjectLimit),
+		SMS:          checkLength(texts.SMS, people, agreedToSMS, drafting.SMSLimit),
+		EmailSubject: checkLength(texts.EmailSubject, people, agreedToEmail, drafting.EmailSubjectLimit),
 		ChangedValues: append(
 			changedValues(events.ChannelSMS, texts.SMS, texts.SMS, brief),
 			changedValues(events.ChannelEmail, texts.EmailBody, texts.EmailSubject+"\n"+texts.EmailBody, brief)...),
-	}, nil
+	}
 }
 
-func checkLength(text string, people []audience.Recipient, limit int) LengthCheck {
+func agreedToSMS(c audience.Contact) bool   { return c.SMSConsent }
+func agreedToEmail(c audience.Contact) bool { return c.EmailConsent }
+
+func checkLength(text string, people []audience.Contact, agreed func(audience.Contact) bool, limit int) LengthCheck {
 	result := LengthCheck{OverLimit: []audience.Recipient{}}
 	longest := -1
-	for _, person := range people {
+	for i := range people {
+		if !agreed(people[i]) {
+			continue
+		}
+		person := people[i].Recipient
 		length := utf8.RuneCountInString(Personalize(text, person))
 		if length > longest {
-			longest, result.Longest = length, &person
+			longest, result.Longest = length, &people[i].Recipient
 		}
 		if length > limit {
 			result.OverLimit = append(result.OverLimit, person)

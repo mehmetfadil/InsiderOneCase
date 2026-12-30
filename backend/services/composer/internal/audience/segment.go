@@ -9,7 +9,6 @@ import (
 	"unicode"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
@@ -138,9 +137,15 @@ type Recipient struct {
 	City      string `json:"city"`
 }
 
+// querier is the pool, or a transaction to read everything from one snapshot.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // Count finds how many people a valid rule matches right now. Cities are
 // returned in the spelling of the user data.
-func Count(ctx context.Context, db *pgxpool.Pool, rule Rule) (Segment, error) {
+func Count(ctx context.Context, db querier, rule Rule) (Segment, error) {
 	query, err := newQuery(ctx, db, &rule)
 	if err != nil {
 		return Segment{}, err
@@ -155,23 +160,33 @@ func Count(ctx context.Context, db *pgxpool.Pool, rule Rule) (Segment, error) {
 	return segment, err
 }
 
-// ListRecipients returns the people a valid rule matches right now who agreed
-// to the channel.
-func ListRecipients(ctx context.Context, db *pgxpool.Pool, rule Rule, channel string) ([]Recipient, error) {
-	if !events.ValidChannel(channel) {
-		return nil, errors.New("unknown channel")
-	}
+// Contact is a recipient with everything that is needed to send to them.
+type Contact struct {
+	Recipient
+	Phone, Email             string
+	SMSConsent, EmailConsent bool // at least one is true
+}
+
+// ListContacts returns the people a valid rule matches right now who agreed to
+// at least one channel.
+func ListContacts(ctx context.Context, db querier, rule Rule) ([]Contact, error) {
 	query, err := newQuery(ctx, db, &rule)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := db.Query(ctx, `
-		SELECT u.id, u.first_name, u.last_name, u.city
-		FROM users u WHERE `+consented(channel)+` AND `+query.where+` ORDER BY u.id`, query.args...)
+		SELECT * FROM (
+			SELECT u.id, u.first_name, u.last_name, u.city, u.phone, u.email,
+				`+consented(events.ChannelSMS)+` AS sms, `+consented(events.ChannelEmail)+` AS email_consent
+			FROM users u WHERE `+query.where+`
+		) matched WHERE sms OR email_consent ORDER BY id`, query.args...)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Recipient])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (c Contact, err error) {
+		err = row.Scan(&c.UserID, &c.FirstName, &c.LastName, &c.City, &c.Phone, &c.Email, &c.SMSConsent, &c.EmailConsent)
+		return c, err
+	})
 }
 
 // consented takes one of the channel constants, never outside input.
@@ -185,7 +200,7 @@ type query struct {
 	args  []any
 }
 
-func newQuery(ctx context.Context, db *pgxpool.Pool, rule *Rule) (query, error) {
+func newQuery(ctx context.Context, db querier, rule *Rule) (query, error) {
 	if err := rule.Validate(); err != nil {
 		return query{}, err
 	}
@@ -236,7 +251,7 @@ func newQuery(ctx context.Context, db *pgxpool.Pool, rule *Rule) (query, error) 
 
 // matchCities finds every spelling the user data has for the cities, and one
 // name per city to show. A city where no user lives keeps its name.
-func matchCities(ctx context.Context, db *pgxpool.Pool, cities []string) (spellings, names []string, err error) {
+func matchCities(ctx context.Context, db querier, cities []string) (spellings, names []string, err error) {
 	rows, err := db.Query(ctx, `SELECT city FROM users GROUP BY city ORDER BY count(*) DESC, city`)
 	if err != nil {
 		return nil, nil, err
