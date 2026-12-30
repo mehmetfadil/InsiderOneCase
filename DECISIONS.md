@@ -74,11 +74,14 @@ These are the design decisions. The README states what is implemented and its li
 
 The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` checks 3 times, 5 seconds apart, and if there is still no record the message is recorded as skipped.
 
+`delivery` stores consent events in batches of up to 500, one statement and one commit each. A batch that is not full waits at most 50 ms for more events, so a single change is not held up. If a batch has several versions of the same consent, only the newest is stored.
+
 **Why:** A withdrawal after approval must be respected, and `delivery` cannot call `composer`.
 
 **Alternatives:**
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
+- Store each consent event on its own. Rejected after measuring the very first start: the 6,000 seeded consents were complete about 18 s after `composer` started, and a campaign approved at once skipped 100 to 117 of 400 messages for a missing record. With batches it is about 4 s, and none were skipped (3 runs each).
 
 **Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. The check runs just before the send slot, normally 10 to 20 ms and at most about 2 s before the request, so a withdrawal in that gap comes too late, and a message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. These cases are listed in the README limitations.
 

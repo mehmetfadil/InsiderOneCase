@@ -53,7 +53,7 @@ The RabbitMQ management UI is at http://127.0.0.1:15672 (port: `RABBITMQ_UI_PORT
 
 ### Trying the whole flow
 
-1. Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`). After the very first start, wait about half a minute before you approve a campaign, so that `delivery` has all consents.
+1. Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`).
 2. Type a brief and press Enter, for example:
 
    > Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.
@@ -344,7 +344,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The number of people in a draft is from when the audience was found, and the length checks are from when the texts were written or edited. Both can be out of date until the approval checks them again.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
-- A person who has consented is skipped if their consent record arrives after the last check. This can happen right after the very first start: `delivery` saves the 6,000 seeded consents one by one, which took about 17 s on one development machine and longer while the disk was busy. A campaign approved in that time can skip many people.
+- A person who has consented is skipped if their consent record arrives after the last check. The last check is 10 s after the first. On the very first start, `delivery` had all 6,000 seeded consents about 4 s after `composer` started, measured on one development machine, and campaigns approved within the first 2 s skipped nobody. If RabbitMQ or a very slow disk holds the consents up for more than about 10 s, a campaign approved in that time can still skip people.
 - If the outcome of an attempt is unknown, the message may have arrived although it is shown as `failed` or `skipped`.
 - After a network stall, requests can arrive together: the provider may briefly see slightly more than 100 messages of a channel in one second, although fewer were sent.
 - A slow database lowers sending throughput.
