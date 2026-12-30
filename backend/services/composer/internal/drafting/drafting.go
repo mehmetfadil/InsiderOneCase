@@ -71,7 +71,7 @@ func checkAmounts(text masking.Masked) error {
 	if amounts = text.UnclearAmounts(); amounts != nil {
 		return &Problem{
 			Kind:       UnclearAmount,
-			Message:    `An amount has another number next to it, so it is not clear how much is meant. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.`,
+			Message:    `It is not clear how much an amount is, for example because another number is next to it. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.`,
 			Conditions: amounts,
 		}
 	}

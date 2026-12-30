@@ -151,7 +151,7 @@ export type ProblemKind =
   | 'unsupported_condition'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
-  /** Another number stands next to an amount, as in "1234 500 TL". Also for a follow-up. */
+  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL". Also for a follow-up. */
   | 'unclear_amount'
   /** A cart or purchase condition without a period. */
   | 'missing_period'

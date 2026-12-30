@@ -36,7 +36,7 @@ export function amountProblem(text: string): Problem | null {
   if (unclear) {
     return problem(
       'unclear_amount',
-      'An amount has another number next to it, so it is not clear how much is meant. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.',
+      'It is not clear how much an amount is, for example because another number is next to it. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.',
       unclear,
     )
   }

@@ -334,6 +334,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
   - one end of a range such as "%20 - 30 kişiye", "₺500 - 1000 kişiye", "20 ile 30%" or "between 100 and 200 TL". A range before "arası", "indirim", "off", a punctuation mark or the end of the text is masked as a whole
   - phone numbers without an area code, card and ID numbers in an unusual grouping, foreign IBANs with a wrong check digit or directly before another number
   - email addresses such as "ali [at] example.com" or "ali @ example.com", links with an uncommon ending and without `https://` or `www.`
+- An amount next to another number can stop a brief although it is clear to a person, such as "iPhone15 2 500 TL".
 - Spaces can group thousands, so "ilk 100 500 TL" is read as 100,500 TL. The marketer sees the amount in the audience before approving.
 - The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
 - Some prompt injection may get into a draft. Claude has no access to the database or to sending.
