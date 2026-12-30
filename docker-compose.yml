@@ -1,0 +1,176 @@
+# The default credentials are for local development only. Override them in .env.
+
+# Covers up to 8s for running HTTP requests plus 5s to close the RabbitMQ connection.
+# Meanwhile delivery finishes its last sends, which takes up to 11s.
+x-stop-grace-period: &stop-grace-period 15s
+
+x-service: &service
+  restart: unless-stopped
+  stop_grace_period: *stop-grace-period
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+# Runs once and exits. The service starts only if it succeeded.
+x-migrate: &migrate
+  command: ["migrate"]
+  healthcheck:
+    disable: true
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-rabbitmq-url: &rabbitmq-url amqp://${RABBITMQ_USER:-campaign}:${RABBITMQ_PASSWORD:-campaign}@rabbitmq:5672/
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      COMPOSER_DB_PASSWORD: ${COMPOSER_DB_PASSWORD:-composer}
+      DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
+      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD:-tracking}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # Over TCP, because the temporary server that runs init.sh listens only on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    restart: unless-stopped
+    # Time to write queued messages to disk. It stops sooner when it is done.
+    stop_grace_period: 60s
+    # The data directory is named after the host, so a fixed name keeps the data.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-campaign}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-campaign}
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      # Not rabbitmq-diagnostics: it runs as root and can create the Erlang cookie
+      # before the server does, which then cannot read it and exits.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+
+  composer-migrate:
+    <<: *migrate
+    build: &composer-build
+      context: backend
+      dockerfile: services/composer/Dockerfile
+    environment: &composer-environment
+      DATABASE_URL: postgres://composer:${COMPOSER_DB_PASSWORD:-composer}@postgres:5432/composer?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+
+  composer-seed:
+    <<: *migrate
+    command: ["seed"]
+    build: *composer-build
+    environment: *composer-environment
+    depends_on:
+      composer-migrate:
+        condition: service_completed_successfully
+
+  composer:
+    <<: *service
+    build: *composer-build
+    environment:
+      <<: *composer-environment
+      # Without a key, a mock LLM writes the drafts.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-6}
+    depends_on:
+      composer-seed:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${COMPOSER_PORT:-8081}:8080"
+
+  delivery-migrate:
+    <<: *migrate
+    build: &delivery-build
+      context: backend
+      dockerfile: services/delivery/Dockerfile
+    environment: &delivery-environment
+      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+      PROVIDER_URL: http://mock-provider:8080
+      RETRY_DELAYS: ${RETRY_DELAYS:-1s,10s,1m,5m,10m}
+
+  # Runs several replicas, so it publishes no host port.
+  delivery:
+    <<: *service
+    build: *delivery-build
+    environment: *delivery-environment
+    depends_on:
+      delivery-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+
+  tracking-migrate:
+    <<: *migrate
+    build: &tracking-build
+      context: backend
+      dockerfile: services/tracking/Dockerfile
+    environment: &tracking-environment
+      DATABASE_URL: postgres://tracking:${TRACKING_DB_PASSWORD:-tracking}@postgres:5432/tracking?pool_max_conns=5
+      RABBITMQ_URL: *rabbitmq-url
+
+  tracking:
+    <<: *service
+    build: *tracking-build
+    environment: *tracking-environment
+    depends_on:
+      tracking-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRACKING_PORT:-8082}:8080"
+
+  mock-provider:
+    build:
+      context: backend
+      dockerfile: services/mock-provider/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: *stop-grace-period
+    environment:
+      MOCK_TEMPORARY_ERROR_PERCENT: ${MOCK_TEMPORARY_ERROR_PERCENT:-5}
+      MOCK_RATE_LIMIT_PERCENT: ${MOCK_RATE_LIMIT_PERCENT:-2}
+      MOCK_DELAY_PERCENT: ${MOCK_DELAY_PERCENT:-5}
+      MOCK_DROP_PERCENT: ${MOCK_DROP_PERCENT:-1}
+      MOCK_MAX_DELAY: ${MOCK_MAX_DELAY:-7s}
+    volumes:
+      - mock-provider-data:/data
+
+  # Serves the interface and passes /api to the services. It also starts without them.
+  frontend:
+    build: frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  mock-provider-data:

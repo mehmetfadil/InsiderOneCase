@@ -1,0 +1,46 @@
+# Used by "make test". It has its own project name and publishes no ports, so it
+# never touches a running app.
+name: smart-campaign-test
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    environment:
+      POSTGRES_PASSWORD: test
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      retries: 60
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: test
+      RABBITMQ_DEFAULT_PASS: test
+    healthcheck:
+      # Not rabbitmq-diagnostics, see docker-compose.yml.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
+      interval: 2s
+      timeout: 10s
+      retries: 60
+
+  tests:
+    image: golang:1.27.5-trixie
+    working_dir: /src
+    volumes:
+      - ./backend:/src:ro
+    environment:
+      TEST_POSTGRES_URL: postgres://postgres:test@postgres:5432
+      TEST_RABBITMQ_URL: amqp://test:test@rabbitmq:5672
+    command: sh -c "go vet ./... && go test -race ./..."
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  frontend-tests:
+    build:
+      context: frontend
+      target: test
