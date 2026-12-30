@@ -8,10 +8,11 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [vue()],
     server: {
-      // The browser talks to one origin, so the Host and origin checks of the services pass.
+      // The services check that Host and origin match. The short form, a plain URL, would
+      // replace the Host of the browser.
       proxy: {
-        '/api/tracking': 'http://127.0.0.1:8082',
-        '/api': 'http://127.0.0.1:8081',
+        '/api/tracking': { target: 'http://127.0.0.1:8082', changeOrigin: false },
+        '/api': { target: 'http://127.0.0.1:8081', changeOrigin: false },
       },
     },
     test: { environment: 'happy-dom' },
