@@ -21,6 +21,12 @@ it('names every comparison', () => {
   expect(conditionLabels([spend('at_least', 1500)])).toEqual(['Spent at least 1,500 TL in total'])
 })
 
+it('says in plain words whether someone ever bought anything', () => {
+  expect(conditionLabels([count('exactly', 0)])).toEqual(['Never bought anything'])
+  expect(conditionLabels([count('at_least', 1)])).toEqual(['Bought something before'])
+  expect(conditionLabels([count('at_least', 2)])).toEqual(['Made at least 2 purchases'])
+})
+
 it.each([
   [count('less_than', 3), `Made fewer than 3 purchases, ${NEVER_BOUGHT}`],
   [count('at_most', 3), `Made at most 3 purchases, ${NEVER_BOUGHT}`],

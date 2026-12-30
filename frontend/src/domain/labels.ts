@@ -63,6 +63,8 @@ function conditionLabel(condition: Condition): string {
     case 'not_purchased':
       return `Bought nothing in the last ${plural(condition.days, 'day', 'days')}`
     case 'purchase_count':
+      if (condition.comparison === 'exactly' && condition.count === 0) return 'Never bought anything'
+      if (condition.comparison === 'at_least' && condition.count === 1) return 'Bought something before'
       return `Made ${
         condition.comparison === 'less_than' ? 'fewer than' : COMPARISONS[condition.comparison]
       } ${plural(condition.count, 'purchase', 'purchases')}`
