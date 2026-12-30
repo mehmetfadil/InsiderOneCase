@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -206,7 +207,7 @@ func TestAPI(t *testing.T) {
 			t.Errorf("get: %d %s, want %s", status, body, part)
 		}
 	}
-	version, _ := json.Marshal(c.Version)
+	next := func(changes int64) string { return strconv.FormatInt(c.Version+changes, 10) }
 
 	for _, test := range []struct {
 		method, path, body string
@@ -223,11 +224,20 @@ func TestAPI(t *testing.T) {
 		{"POST", "/1/messages", `{"message":"Shorter"}`, 400, "invalid_request"},
 		{"POST", "/1/messages", `{"version":1,"message":"Shorter"}`, 409, "stale_version"},
 		{"POST", "/1/regenerate", `{"version":1,"brief":"x"}`, 409, "stale_version"},
-		{"POST", "/1/cancel", `{"version":` + string(version) + `}`, 400, "invalid_request"},
+		{"POST", "/1/cancel", `{"version":` + next(0) + `}`, 400, "invalid_request"},
 		{"PUT", "/1/content", `{"version":1,"sms":"a","email_subject":"b","email_body":"c"}`, 409, "stale_version"},
-		{"PUT", "/1/content", `{"version":` + string(version) + `,"sms":"a"}`, 400, "invalid_request"},
-		{"PUT", "/1/content", `{"version":` + string(version) + `,"sms":"a","email_subject":"b","email_body":"c"}`, 200, ""},
+		{"PUT", "/1/content", `{"version":` + next(0) + `,"sms":"a"}`, 400, "invalid_request"},
+		{"PUT", "/1/content", `{"version":` + next(0) + `,"sms":"a","email_subject":"b","email_body":"c"}`, 200, ""},
 		{"POST", "/1/retry", "", 200, ""},
+		{"POST", "/1/approve", `{}`, 400, "invalid_request"},
+		{"POST", "/99/approve", `{"version":1}`, 404, "not_found"},
+		{"POST", "/1/approve", `{"version":1}`, 409, "stale_version"},
+		{"PUT", "/1/content", `{"version":` + next(1) + `,"sms":"a","email_subject":"{{x}}","email_body":"c"}`, 200, ""},
+		{"POST", "/1/approve", `{"version":` + next(2) + `}`, 409, "approval_blocked"},
+		{"PUT", "/1/content", `{"version":` + next(2) + `,"sms":"a","email_subject":"b","email_body":"c"}`, 200, ""},
+		{"POST", "/1/approve", `{"version":` + next(3) + `}`, 200, ""},
+		{"POST", "/1/approve", `{"version":` + next(3) + `}`, 200, ""},
+		{"POST", "/1/messages", `{"version":` + next(4) + `,"message":"Shorter"}`, 409, "locked"},
 	} {
 		status, body := call(t, test.method, api+test.path, test.body)
 		var answer struct{ Error, Code string }

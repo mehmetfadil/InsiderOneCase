@@ -120,7 +120,7 @@ func databaseTime(ctx context.Context, tx pgx.Tx) (now time.Time, err error) {
 	return now, err
 }
 
-func save(ctx context.Context, tx pgx.Tx, c *Campaign, t *Turn) error {
+func save(ctx context.Context, tx pgx.Tx, c *Campaign, turns ...*Turn) error {
 	c.Status = c.currentStatus()
 	summary := c.Summary()
 	if _, err := tx.Exec(ctx, `
@@ -128,11 +128,20 @@ func save(ctx context.Context, tx pgx.Tx, c *Campaign, t *Turn) error {
 		WHERE id = $1`, c.ID, c.Title, c.Status, c.ApprovedAt, c.Version, summary.Recipients, summary.NextAttemptAt); err != nil {
 		return err
 	}
+	for _, t := range turns {
+		if err := saveTurn(ctx, tx, c.ID, t); err != nil {
+			return err
+		}
+	}
+	return notify(ctx, tx, changed, c.ID)
+}
+
+func saveTurn(ctx context.Context, tx pgx.Tx, campaignID int64, t *Turn) error {
 	tokens := t.brief.Tokens
 	if tokens == nil {
 		tokens = []masking.Token{}
 	}
-	if _, err := tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 		INSERT INTO turns (campaign_id, `+turnColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (campaign_id, id) DO UPDATE SET
@@ -140,11 +149,9 @@ func save(ctx context.Context, tx pgx.Tx, c *Campaign, t *Turn) error {
 			audience_change_refused = excluded.audience_change_refused, content = excluded.content, checks = excluded.checks,
 			retry = excluded.retry, problem = excluded.problem, tokens = excluded.tokens, failures = excluded.failures,
 			due_at = excluded.due_at, lease = excluded.lease, leased = excluded.leased`,
-		c.ID, t.ID, t.Kind, t.Message, t.Status, t.Segment, t.IgnoredParts, t.AudienceChangeRefused, t.Content, t.Checks,
-		t.Retry, t.Problem, t.brief.Text, tokens, t.failures, t.dueAt, t.lease, t.leased); err != nil {
-		return err
-	}
-	return notify(ctx, tx, changed, c.ID)
+		campaignID, t.ID, t.Kind, t.Message, t.Status, t.Segment, t.IgnoredParts, t.AudienceChangeRefused, t.Content, t.Checks,
+		t.Retry, t.Problem, t.brief.Text, tokens, t.failures, t.dueAt, t.lease, t.leased)
+	return err
 }
 
 // claim gives the most overdue turn to a worker until the lease ends. It

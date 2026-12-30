@@ -71,6 +71,12 @@ func Register(mux *http.ServeMux, db *pgxpool.Pool, hub *Hub, mockAI bool) {
 		}
 		return a.cancel(ctx, id, *body.Version)
 	}))
+	mux.HandleFunc("POST /api/campaigns/{id}/approve", handle(func(ctx context.Context, id int64, body struct{ Version *int64 }) (*Campaign, error) {
+		if body.Version == nil {
+			return nil, errIncomplete
+		}
+		return a.approve(ctx, id, *body.Version)
+	}))
 	mux.HandleFunc("PUT /api/campaigns/{id}/content", handle(func(ctx context.Context, id int64, body struct {
 		Version      *int64
 		SMS          *string

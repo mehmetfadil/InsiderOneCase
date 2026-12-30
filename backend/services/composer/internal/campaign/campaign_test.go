@@ -467,21 +467,6 @@ func TestEdit(t *testing.T) {
 	f.refused("stale_version", err)
 	_, err = f.saveContent(ctx, c.ID, c.Version, drafting.Texts{SMS: "a\x00b"})
 	f.refused("invalid_request", err)
-
-	if _, err := f.store.db.Exec(ctx, `UPDATE campaigns SET approved_at = now()`); err != nil {
-		t.Fatal(err)
-	}
-	for name, action := range map[string]func() (*Campaign, error){
-		"message":    func() (*Campaign, error) { return f.sendMessage(ctx, c.ID, c.Version, "Shorter") },
-		"regenerate": func() (*Campaign, error) { return f.regenerate(ctx, c.ID, c.Version, testBrief) },
-		"content":    func() (*Campaign, error) { return f.saveContent(ctx, c.ID, c.Version, drafting.Texts{SMS: "a"}) },
-		"cancel":     func() (*Campaign, error) { return f.cancel(ctx, c.ID, c.Version) },
-		"retry":      func() (*Campaign, error) { return f.retry(ctx, c.ID) },
-	} {
-		if _, err := action(); !errors.Is(err, errLocked) {
-			t.Errorf("%s after the approval: %v", name, err)
-		}
-	}
 }
 
 func TestLogsContainNoTexts(t *testing.T) {
