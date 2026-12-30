@@ -247,7 +247,7 @@ func audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutCompariso
 		}, "This was not understood either: "},
 		{&Problem{
 			Kind:       MissingPeriod,
-			Message:    `The brief does not give an exact period. Write one, for example "in the last 30 days".`,
+			Message:    `The brief does not give an exact period for the audience. Write one next to it, for example "in the last 30 days".`,
 			Conditions: withoutPeriod,
 		}, "An exact period is also missing for: "},
 		{&Problem{

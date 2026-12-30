@@ -94,7 +94,7 @@ export function readAudience(brief: string): Audience {
   if (withoutPeriod.length > 0) {
     return stop(
       'missing_period',
-      'The brief does not give an exact period. Write one, for example "in the last 30 days".',
+      'The brief does not give an exact period for the audience. Write one next to it, for example "in the last 30 days".',
       withoutPeriod,
     )
   }
