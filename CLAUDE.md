@@ -6,13 +6,15 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, drafts in `composer` (brief, audience, texts, follow-ups, retries, live updates), approval through the API, sending from `delivery` to the mock provider, live statistics in `tracking`, the `Host` and origin check, and metrics exist. There is no frontend yet. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, drafts in `composer` (brief, audience, texts, follow-ups, retries, live updates), approval through the API, sending from `delivery` to the mock provider, live statistics in `tracking`, the `Host` and origin check, and metrics exist. The frontend exists too. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
 - Start: `docker compose up` (add `--build` after a code change); runs migrations and seed
+- Frontend: http://127.0.0.1:8080
+- Frontend demo without a backend, needs Node.js: `npm ci` and `npm run demo` in `frontend/`
 - Scale: `docker compose up -d --scale delivery=4`
-- Test: `make test` (never two runs at once on one machine)
+- Test: `make test`, frontend and backend (never two runs at once on one machine)
 - Eval against the real Claude API, costs money and needs `ANTHROPIC_API_KEY`: `docker compose run --rm --build --no-deps composer eval`. Never run it without the user's approval.
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
@@ -33,9 +35,14 @@ Service skeletons, health endpoints, the Docker infrastructure, the migrations, 
     - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
     - `composer/migrations/`, `delivery/migrations/`, `tracking/migrations/`: SQL migrations
   - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `localonly` (`Host` and origin check), `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
+- `frontend/`: Vue app, with its `Dockerfile` and nginx configuration
+  - `src/api/`: contract with the backend, HTTP client and event streams
+  - `src/domain/`: rules and labels, without Vue
+  - `src/stores/`, `src/components/`, `src/composables/`: state and interface
+  - `src/mock/`: in-memory backend of the demo mode
 - `infra/postgres/init.sh`: creates the database and user of each service
 - `docker-compose.yml`, `Makefile`, `.env.example`
-- `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runner for `make test`
+- `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runners for `make test`
 - `DECISIONS.md`: why the main choices were made
 
 ## Working rules
@@ -127,6 +134,7 @@ Sending:
 UI:
 - Resemble the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts. Do not use Claude's logo or name in the interface branding.
 - A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign. Targeted counts messages per channel, not people.
+- "New campaign" and the totals of all campaigns are at the top of the sidebar, then the campaigns, newest first.
 
 Operations:
 - `make test` needs only Docker on the host and no API key.

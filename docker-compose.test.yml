@@ -39,3 +39,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
+  frontend-tests:
+    build:
+      context: frontend
+      target: test

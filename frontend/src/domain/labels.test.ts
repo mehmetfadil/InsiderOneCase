@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest'
+
+import type { Comparison, Condition } from '../api/types'
+import { conditionLabels, reasonLabel } from './labels'
+
+const count = (comparison: Comparison, value: number): Condition => ({
+  type: 'purchase_count',
+  comparison,
+  count: value,
+})
+const spend = (comparison: Comparison, lira: number): Condition => ({
+  type: 'total_spend',
+  comparison,
+  amount_minor: lira * 100,
+})
+const NEVER_BOUGHT = 'including people who never bought anything'
+
+it('names every comparison', () => {
+  expect(conditionLabels([count('more_than', 3)])).toEqual(['Made more than 3 purchases'])
+  expect(conditionLabels([count('exactly', 1)])).toEqual(['Made exactly 1 purchase'])
+  expect(conditionLabels([spend('at_least', 1500)])).toEqual(['Spent at least 1,500 TL in total'])
+})
+
+it.each([
+  [count('less_than', 3), `Made fewer than 3 purchases, ${NEVER_BOUGHT}`],
+  [count('at_most', 3), `Made at most 3 purchases, ${NEVER_BOUGHT}`],
+  [spend('less_than', 500), `Spent less than 500 TL in total, ${NEVER_BOUGHT}`],
+  [spend('at_most', 500), `Spent at most 500 TL in total, ${NEVER_BOUGHT}`],
+])('says that an upper limit includes people who never bought anything', (condition, label) => {
+  expect(conditionLabels([condition])).toEqual([label])
+  expect(conditionLabels([{ type: 'not_purchased', days: 30 }, condition])[1]).toBe(label)
+})
+
+it.each<Condition>([
+  { type: 'purchased', days: 30 },
+  count('at_least', 1),
+  count('exactly', 2),
+  spend('more_than', 0),
+])('does not say so if another condition requires a purchase', (other) => {
+  expect(conditionLabels([count('at_most', 3), other])[0]).toBe('Made at most 3 purchases')
+})
+
+it('has a text for every reason of the delivery service', () => {
+  for (const reason of [
+    'retries_exhausted',
+    'permanent_error',
+    'outcome_unknown',
+    'time_limit_reached',
+    'invalid_message',
+    'consent_withdrawn',
+    'consent_withdrawn_outcome_unknown',
+    'no_consent_record',
+  ]) {
+    expect(reasonLabel(reason)).not.toBe(reason.replaceAll('_', ' '))
+  }
+})

@@ -16,8 +16,9 @@ The campaign flow described above is only partly implemented. What exists:
 - results that reach `tracking` through an outbox in `delivery`, counted per campaign and streamed live to the browser
 - metrics in the Prometheus text format
 - a `Host` and origin check in front of the API of `composer` and `tracking`
+- the web interface
 
-The whole flow works over the HTTP API, from the brief to the live results. The frontend is not built yet. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
+The whole flow works over the HTTP API, from the brief to the live results. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
 
 ## Prerequisites
 
@@ -39,6 +40,7 @@ Migrations and the seed run first, in the `composer-migrate`, `composer-seed`, `
 
 | Service | URL | Endpoints for operations |
 | --- | --- | --- |
+| frontend | http://127.0.0.1:8080 | |
 | composer | http://127.0.0.1:8081 | `/health/live`, `/health/ready`, `/metrics` |
 | tracking | http://127.0.0.1:8082 | `/health/live`, `/health/ready`, `/metrics` |
 
@@ -53,6 +55,29 @@ docker compose up -d --scale delivery=4
 A later `docker compose up` without `--scale` goes back to 2.
 
 The RabbitMQ management UI is at http://127.0.0.1:15672 (port: `RABBITMQ_UI_PORT`). The default user and password are both `campaign`.
+
+### Interface
+
+Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`). The page loads, but it shows a connection error and cannot create a campaign, because the campaign API of `composer` is not built yet.
+
+The demo mode shows every screen without a backend. Its data is made up and kept in memory, so a reload starts over. Simple text matching writes the drafts, not Claude. With Docker:
+
+```sh
+docker build --build-arg VITE_MOCK_API=true -t campaign-demo frontend
+docker run --rm -p 127.0.0.1:8090:8080 campaign-demo
+```
+
+Then open http://127.0.0.1:8090. Or with Node.js 24, which opens the browser by itself:
+
+```sh
+cd frontend
+npm ci
+npm run demo
+```
+
+The buttons under the input fill in briefs for different cases, such as a missing period or an answer that needs retries. "Demo data" at the top right can simulate a lost connection.
+
+For work on the frontend, `npm run dev` serves the page and passes `/api` to `composer` and `tracking` on their default ports.
 
 ### Changing a consent
 
@@ -134,7 +159,7 @@ Every action returns the campaign. `version` is the version the marketer saw. Er
 make test
 ```
 
-It runs `go vet` and `go test -race` on the backend inside a Go container, so Go does not have to be installed. The tests use their own PostgreSQL and RabbitMQ in Docker (`docker-compose.test.yml`), not the ones of a running app. Do not run two test runs at once on one machine: they share a Compose project, which each run removes when it ends.
+It first runs the linter, the type check and the unit tests of the frontend, then `go vet` and `go test -race` on the backend. Everything runs in containers, so neither Node.js nor Go has to be installed. The backend tests use their own PostgreSQL and RabbitMQ in Docker (`docker-compose.test.yml`), not the ones of a running app. Do not run two test runs at once on one machine: they share a Compose project, which each run removes when it ends.
 
 ### Eval set
 
@@ -177,6 +202,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 ```
 
 - Three Go services form a one-way event chain and never call each other directly. A service saves each event in an outbox table, in the same transaction as the change it describes, and publishes it from there. `composer` publishes consent changes and approved messages, each kind with its own publisher, so a big campaign does not hold up consent changes. `delivery` consumes the consent changes from their own queue, `delivery.consents`, and keeps a local copy, replacing it only with a greater version. It also consumes the approved messages (see [Sending](#sending)). `tracking` consumes the results of `delivery` (see [Live statistics](#live-statistics)).
+- The frontend is a Vue app. nginx serves it and passes `/api/tracking/` to `tracking` and the rest of `/api/` to `composer`, so the browser has a single origin. The page still loads while a service is down.
 - One PostgreSQL container holds three databases, one per service, each with its own user. A service cannot connect to another service's database.
 - The mock provider serves `POST /messages` (with an `Idempotency-Key` header), `GET /accepted` and `GET /health/live`. It publishes no host port. It saves accepted keys in `/data/accepted-keys` on the volume `mock-provider-data`; keys that arrive together share one disk sync, and it reports success only after the sync.
 
@@ -287,7 +313,6 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 
 ## Known limitations
 
-- The frontend is not implemented. The app can only be used through its HTTP API.
 - An approval cannot be undone, and there is no way to stop a campaign that is being sent.
 - The audience is counted again at the approval. It can differ from the number the marketer saw in the draft, and the approval does not ask again.
 - An approval that takes longer than 12 s fails. With 100,000 users it took up to 5.4 s, but longer texts, more users or a slower machine can exceed the limit.
