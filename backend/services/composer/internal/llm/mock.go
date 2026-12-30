@@ -101,7 +101,10 @@ func fold(text string) []rune {
 		case '’':
 			r = '\''
 		}
-		if r > unicode.MaxASCII {
+		switch {
+		case unicode.IsSpace(r):
+			r = ' '
+		case r > unicode.MaxASCII:
 			r = '·'
 		}
 		folded[i] = r
@@ -190,7 +193,7 @@ var (
 	mockUnrelated  = regexp.MustCompile(`\b(weather|hava durumu|recipe|yemek tarifi)\b`)
 	mockTokenKind  = regexp.MustCompile(`\{\{(\w+)_\d+\}\}`)
 	mockSentence   = regexp.MustCompile(`[^.!?\n]*(?:\.\w[^.!?\n]*)*[.!?\n]*`)
-	mockNotAnOffer = []string{"national_id", "card"}
+	mockNotAnOffer = []string{"national_id", "card", "iban"}
 )
 
 func city(name string) struct {

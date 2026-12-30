@@ -88,14 +88,88 @@ func TestParseLira(t *testing.T) {
 	for value, want := range map[string]int64{
 		"500 TL": 500_00, "₺1.500": 1_500_00, "1.500,50 TL": 1_500_50, "1,500.5 TL": 1_500_50, "99,90 TL": 99_90,
 		"5 bin TL": 5_000_00, "1,5 milyon TL": 1_500_000_00, "10k TL": 10_000_00, "1.234.567 lira": 1_234_567_00, "TL 20": 20_00,
+		"2 500 TL": 2_500_00, "1 234 567,50 TL": 1_234_567_50, "1'500 TL": 1_500_00, "₺1 500": 1_500_00,
+		"2 bin 500 TL": 2_500_00, "3 milyon 500 bin TL": 3_500_000_00, "3 milyon 500 bin 250 TL": 3_500_250_00, "2 BİN 50 TL": 2_050_00,
+		"2 buçuk bin TL": 2_500_00, "2.500,- TL": 2_500_00, "5 yüz bin TL": 500_000_00, "2 bin 5 yüz lira": 2_500_00, "1.5M TL": 1_500_000_00, "2 milyar TL": 2_000_000_000_00,
+		"1\u00a0500\u202f000 TL": 1_500_000_00, "５００ Türk Lirası": 500_00, "2\u200b500 TL": 2_500_00,
 	} {
 		if got, err := ParseLira(value); err != nil || got != want {
 			t.Errorf("ParseLira(%q) = %d, %v; want %d", value, got, err, want)
 		}
 	}
-	for _, value := range []string{"100-200 TL", "TL", "99999999999 TL"} {
+	for _, value := range []string{"100-200 TL", "100 ile 200 TL", "TL", "99999999999 milyar TL", "99999999999999999999 TL", "2 bin 5000 TL", "2 bin yüz TL", "3 bin 2 bin TL"} {
 		if got, err := ParseLira(value); err == nil {
 			t.Errorf("ParseLira(%q) = %d, want an error", value, got)
+		}
+	}
+}
+
+// Everyday and adversarial spellings. The value has to be masked completely, and
+// the text has to come back as it was.
+func TestMaskOtherSpellings(t *testing.T) {
+	const nbsp, thin, hidden = "\u00a0", "\u202f", "\u200b"
+	for _, test := range []struct{ text, masked string }{
+		// Amounts.
+		{"2 500 TL üzeri", "{{amount_1}} üzeri"},
+		{"over ₺1 500.", "over {{amount_1}}."},
+		{"2 bin 500 TL, 3 milyon 500 bin TL", "{{amount_1}}, {{amount_2}}"},
+		{"₺2 bin 500, ₺3 milyon 500 bin, ₺5 bin 3 gün", "{{amount_1}}, {{amount_2}}, {{amount_3}} 3 gün"},
+		{"₺5 binden fazla, ₺250 kupon, ₺500 Bingöl", "{{amount_1}}den fazla, {{amount_2}} kupon, {{amount_3}} Bingöl"},
+		{"₺5k ve 10kTL", "{{amount_1}} ve {{amount_2}}"},
+		{"5 BİN TL, 2 buçuk bin TL", "{{amount_1}}, {{amount_2}}"},
+		{"500" + nbsp + "TL, 1" + thin + "500 TL, 500  \t TL", "{{amount_1}}, {{amount_2}}, {{amount_3}}"},
+		{"5" + hidden + "00 T" + hidden + "L", "{{amount_1}}"},
+		{"５００ ＴＬ, ٥٠٠ TL, 𝟓𝟎𝟎 TL", "{{amount_1}}, {{amount_2}}, {{amount_3}}"},
+		{"500 Türk Lirası, 500 Türk lirası, 500 TÜRK LİRASI, 500 turk lirasi", "{{amount_1}}, {{amount_2}}, {{amount_3}}, {{amount_4}}"},
+		{"500 Tu\u0308rk Lirası", "{{amount_1}}"},
+		{"100–200 TL, 100 — 200 TL, 100 ile 200 TL", "{{amount_1}}, {{amount_2}}, {{amount_3}}"},
+		{"500-TL, 500 T.L., 500 YTL, TRY 500", "{{amount_1}}, {{amount_2}}, {{amount_3}}, {{amount_4}}"},
+		{"2.500,- TL", "{{amount_1}}"},
+		{"%20 - 500 TL", "{{discount_1}} - {{amount_1}}"},
+		{"50" + nbsp + "dolar, 2 500 $, 50 Amerikan doları", "{{currency_1}}, {{currency_2}}, {{currency_3}}"},
+		// Percentages.
+		{"%" + nbsp + "30, 30" + thin + "%, ％３０, %" + hidden + "30, 30٪", "{{discount_1}}, {{discount_2}}, {{discount_3}}, {{discount_4}}, {{discount_5}}"},
+		{"%30'luk, %30’luk, %30luk", "{{discount_1}}'luk, {{discount_2}}’luk, {{discount_3}}luk"},
+		{"yüzde 30, YÜZDE 30, yuzde 30, yüzde" + nbsp + "  30, yüzde30", "{{discount_1}}, {{discount_2}}, {{discount_3}}, {{discount_4}}, {{discount_5}}"},
+		{"yu\u0308zde 30", "{{discount_1}}"},
+		{"30 percent, 30-percent, 30 per cent, 30 pct", "{{discount_1}}, {{discount_2}}, {{discount_3}}, {{discount_4}}"},
+		{"%20–30, %20—%30, 20‑30%, yüzde 20-30", "{{discount_1}}, {{discount_2}}, {{discount_3}}, {{discount_4}}"},
+		// Phone numbers.
+		{"0532" + nbsp + "123" + nbsp + "45" + nbsp + "67", "{{phone_1}}"},
+		{"0532–123–45–67, 0532 - 123 - 45 - 67, 0532  123  45  67", "{{phone_1}}, {{phone_2}}, {{phone_3}}"},
+		{"0532.123.45.67, 0532·123·45·67, 0212/555 44 33", "{{phone_1}}, {{phone_2}}, {{phone_3}}"},
+		{"(0532) 123 45 67, 0(532)1234567, 0 (532) 123-45-67", "{{phone_1}}, {{phone_2}}, {{phone_3}}"},
+		{"+90 (532) 123 45 67, (+90) 532 123 45 67, +90(0)532 123 45 67", "{{phone_1}}, {{phone_2}}, {{phone_3}}"},
+		{"+905321234567, 00905321234567, 0090 532 123 45 67, 905321234567", "{{phone_1}}, {{phone_2}}, {{phone_3}}, {{phone_4}}"},
+		{"+90 5 3 2 1 2 3 4 5 6 7, +90 53 21 23 45 67", "{{phone_1}}, {{phone_2}}"},
+		{"0 5 3 2 1 2 3 4 5 6 7, 0532_123_45_67", "{{phone_1}}, {{phone_2}}"},
+		{"0532 12 345 67, 0532 1234 567, 0532 123 4567", "{{phone_1}}, {{phone_2}}, {{phone_3}}"},
+		{"05" + hidden + "32 123 45 67, ０５３２ １２３ ４５ ６７", "{{phone_1}}, {{phone_2}}"},
+		{"tel05321234567, 05321234567den, 30 532 123 45 67", "tel{{phone_1}}, {{phone_2}}den, 30 {{phone_3}}"},
+		// Card, national ID and account numbers.
+		{"4543" + nbsp + "1234" + nbsp + "5678" + nbsp + "9012, 4543–1234–5678–9012", "{{card_1}}, {{card_2}}"},
+		{"4543  1234  5678  9012, 4543.1234.5678.9012, 4543 1234 5678 9012 100 kişi", "{{card_1}}, {{card_2}}, {{card_3}} 100 kişi"},
+		{"3782 822463 10005", "{{card_1}}"},
+		{"123 456 789 01, 1234567" + hidden + "8901", "{{national_id_1}}, {{national_id_2}}"},
+		{"TR33 0006 1005 1978 6457 8413 26, TR330006100519786457841326", "{{iban_1}}, {{iban_2}}"},
+		{"tr33" + nbsp + "0006" + nbsp + "1005 1978 6457 8413 26'ya", "{{iban_1}}'ya"},
+		{"IBAN: 33 0006 1005 1978 6457 8413 26", "IBAN: {{iban_1}}"},
+		{"DE89 3704 0044 0532 0130 00, GB82WEST12345698765432", "{{iban_1}}, {{iban_2}}"},
+		{"AB12 GIFT SHOE SALE", "{{coupon_1}} GIFT SHOE SALE"},
+		// Links, addresses and codes.
+		{"ali＠example.com, WWW.Example.com/a" + hidden + "b", "{{email_1}}, {{link_1}}"},
+		{"kampanya—example.com", "kampanya—{{link_1}}"},
+		{"ＹＡＺ２０ koduyla, kod: „bahar“, YAZ–20 kodu", "{{coupon_1}} koduyla, kod: „{{coupon_2}}“, {{coupon_3}} kodu"},
+		// Not values.
+		{"21.12.2026 14:30, 3 yüzden fazla, 5 kişi", "21.12.2026 14:30, 3 yüzden fazla, 5 kişi"},
+		{"05.12.2026 100 kişi, son 30 gün 2 500 kişi", "05.12.2026 100 kişi, son 30 gün 2 500 kişi"},
+	} {
+		got := Mask(test.text)
+		if got.Text != test.masked {
+			t.Errorf("Mask(%q)\n got %q\nwant %q", test.text, got.Text, test.masked)
+		}
+		if filled := Fill(got.Text, got.Tokens); filled != test.text {
+			t.Errorf("Fill gives %q for %q", filled, test.text)
 		}
 	}
 }
@@ -109,6 +183,8 @@ func TestEqual(t *testing.T) {
 		{Discount, "%30", "30 %", true}, {Discount, "%30", "%3", false}, {Discount, "%20-30", "%2030", false},
 		{Amount, "1.500 TL", "₺1500", true}, {Amount, "5 bin TL", "5 TL", false},
 		{Phone, "0532 123 45 67", "+905321234567", true}, {Coupon, "YAZ20", "yaz20", false},
+		{Amount, "2 bin 500 TL", "2.500 Türk Lirası", true}, {Discount, "%20–30", "％20-30", true}, {Phone, "0532 123 45 67", "+90 (532)\u00a0123–45–67", true},
+		{IBAN, "TR33 0006 1005 1978 6457 8413 26", "tr330006100519786457841326", true},
 	}
 	for _, test := range tests {
 		if got := Equal(Token{Kind: test.kind, Value: test.a}, Token{Kind: test.kind, Value: test.b}); got != test.want {

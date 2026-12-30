@@ -236,7 +236,7 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 			return llm.InvalidAnswer("The answer did not say what every value in the brief is for.")
 		}
 		// These never belong in a message, whatever the model says.
-		if tokens[i].Kind == masking.NationalID || tokens[i].Kind == masking.Card {
+		if tokens[i].Kind.Identifies() {
 			tokens[i].Role = masking.RoleIgnored
 		}
 	}
@@ -247,13 +247,13 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 // ay". They can mean a calendar month or 30 days.
 var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:last|past|previous|this|son|ge[çc]en|geçtiğimiz|önceki|bu)\s+(?:week|month|year|hafta|ay|y[ıi]l)\p{L}*$`)
 
-// isQuoteOf ignores case and spacing.
+// isQuoteOf ignores case, spacing and special characters.
 func isQuoteOf(quote, text string) bool {
-	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(masking.Plain(s)), " ")) }
 	return normal(quote) != "" && strings.Contains(normal(text), normal(quote))
 }
 
 // isNumberIn reports whether a value is only a number, and one of the text.
 func isNumberIn(value, text string) bool {
-	return value != "" && strings.Trim(value, "0123456789.,") == "" && slices.Contains(numbers.FindAllString(text, -1), value)
+	return value != "" && strings.Trim(value, "0123456789.,") == "" && slices.Contains(numbers.FindAllString(masking.Plain(text), -1), value)
 }

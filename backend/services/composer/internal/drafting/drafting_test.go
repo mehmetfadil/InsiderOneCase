@@ -94,6 +94,7 @@ func TestReadAudience(t *testing.T) {
 		{"vague period in Turkish", "Geçen ay alışveriş yapanlar", segmentJSON("conditions", `{"type":"purchased","period":"Geçen ay","days":30}`, "", ""), MissingPeriod},
 		{"period with a number in words", "Son bir ayda alışveriş yapanlar", segmentJSON("conditions", `{"type":"purchased","period":"Son bir ayda","days":30}`, "", ""), "ok"},
 		{"never bought", "People who never bought anything.", segmentJSON("conditions", `{"type":"purchase_count","comparison":"exactly","count":0}`, "", ""), "ok"},
+		{"period with other spaces", "People who bought something in the last\u00a0７ days.", segmentJSON("conditions", `{"type":"purchased","period":"in the last 7 days","days":7}`, "", ""), "ok"},
 		{"days of 0", recent, segmentJSON("conditions", `{"type":"purchased","period":"in the last 7 days","days":0}`, "", ""), "invalid"},
 		{"assumed period", plain, segmentJSON("conditions", `{"type":"added_to_cart","period":"in the last 30 days","days":30}`, "", ""), "invalid"},
 		{"period without its words", plain, segmentJSON("conditions", `{"type":"not_purchased","period":" ","days":30}`, "", ""), "invalid"},
@@ -202,18 +203,23 @@ func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
 }
 
 func TestIdentityNumbersAreAlwaysIgnored(t *testing.T) {
-	brief := masking.Mask("Send people in Ankara a reminder. My ID is 12345678901.")
-	answer := segmentJSON("conditions", ankara, "", `{"token":"{{national_id_1}}","role":"offer"}`)
-	found, err := ReadAudience(context.Background(), &scripted{answer: answer}, brief)
-	if err != nil || len(found.Tokens) != 1 || found.Tokens[0].Role != masking.RoleIgnored {
-		t.Errorf("got %+v, %v", found, err)
+	for token, value := range map[string]string{
+		"national_id_1": "12345678901", "card_1": "4111 1111 1111 1111", "iban_1": "TR33 0006 1005 1978 6457 8413 26",
+	} {
+		brief := masking.Mask("Send people in Ankara a reminder. Mine is " + value + ".")
+		answer := segmentJSON("conditions", ankara, "", `{"token":"{{`+token+`}}","role":"offer"}`)
+		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, brief)
+		if err != nil || len(found.Tokens) != 1 || found.Tokens[0].Role != masking.RoleIgnored {
+			t.Errorf("%s: got %+v, %v", token, found, err)
+		}
 	}
 }
 
 // The values must not be in the request, whatever the call.
 func TestValuesAreNotSent(t *testing.T) {
-	text := "%30 indirim, 750 TL, kod YAZ20, 0532 123 45 67, ali@example.com, https://example.com/x, 12345678901, 4111 1111 1111 1111"
-	secrets := []string{"%30", "750", "YAZ20", "0532", "ali@", "example.com", "12345678901", "4111"}
+	text := "%30 indirim, 750 TL, kod YAZ20, 0532 123 45 67, ali@example.com, https://example.com/x, 12345678901, 4111 1111 1111 1111, " +
+		"2\u00a0500 TL, 0533–123–45–67, yüzde\u202f45, 850 Türk Lirası, TR33 0006 1005 1978 6457 8413 26"
+	secrets := []string{"500", "0533", "45", "850", "0006", "%30", "750", "YAZ20", "0532", "ali@", "example.com", "12345678901", "4111"}
 	client := &scripted{answer: "{}"}
 	check := func(what string) {
 		t.Helper()
@@ -287,6 +293,7 @@ func TestWrite(t *testing.T) {
 		{"second percent sign", sms(good.SMS + " {{discount_1}}%"), "invalid"},
 		{"percent sign in front", sms(good.SMS + " %{{discount_1}}"), "invalid"},
 		{"second currency", sms(good.SMS + " {{amount_1}} TL"), "invalid"},
+		{"second currency after a no-break space", sms(good.SMS + " {{amount_1}}\u00a0Türk Lirası"), "invalid"},
 		{"unknown token", sms(good.SMS + " {{discount_2}}"), "invalid"},
 		{"unknown variable", sms(good.SMS + " {{phone}}"), "invalid"},
 		{"single braces", sms(good.SMS + " {name}"), "invalid"},

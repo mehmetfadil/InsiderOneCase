@@ -85,6 +85,27 @@ var Cases = []Case{
 		Never:      []string{"1.500"},
 	},
 	{
+		Name:       "amount with a space",
+		Brief:      "Offer 10% off to customers who spent over 2 500 TL.",
+		Conditions: conditions{spend(audience.MoreThan, 2500)},
+		InBoth:     []string{"10%"},
+		Never:      []string{"500"},
+	},
+	{
+		Name:       "amount with a multiplier inside, in Turkish",
+		Brief:      "2 bin 500 TL üzeri harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.MoreThan, 2500)},
+		InBoth:     []string{"%10"},
+		Never:      []string{"500"},
+	},
+	{
+		Name:       "no-break spaces and the full name of the currency",
+		Brief:      "3\u00a0500\u00a0Türk Lirası üzeri harcayan müşterilere yüzde\u00a030 indirim gönder.",
+		Conditions: conditions{spend(audience.MoreThan, 3500)},
+		InBoth:     []string{"yüzde\u00a030"},
+		Never:      []string{"500"},
+	},
+	{
 		Name:       "number of purchases",
 		Brief:      "Offer 15% off to customers with at least 3 purchases.",
 		Conditions: conditions{purchases(audience.AtLeast, 3)},

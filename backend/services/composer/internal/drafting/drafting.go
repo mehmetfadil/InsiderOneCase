@@ -80,6 +80,7 @@ var kindNames = map[masking.Kind]string{
 	masking.Link:       "link",
 	masking.NationalID: "national ID number",
 	masking.Card:       "card number",
+	masking.IBAN:       "bank account number",
 }
 
 // tokenInput is all that the model learns about a value.

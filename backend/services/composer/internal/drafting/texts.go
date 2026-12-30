@@ -175,7 +175,7 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 		return Rewritten{}, llm.InvalidAnswer("The answer did not say what every value is for.")
 	}
 	for _, t := range masker.Tokens[inTexts:] {
-		if t.Kind != masking.NationalID && t.Kind != masking.Card {
+		if !t.Kind.Identifies() {
 			continue
 		}
 		i := slices.IndexFunc(rules, func(n tokenNeed) bool { return n.Name == t.Name })
@@ -212,8 +212,8 @@ var (
 	digits   = regexp.MustCompile(`\p{Nd}+`)
 	variable = regexp.MustCompile(`\{\{(?:` + strings.Join(masking.Variables, "|") + `)\}\}`)
 
-	signBefore   = regexp.MustCompile(`(?i)(?:[%$€£₺]|\b(?:TL|TRY|USD|EUR|yüzde|percent))\s*$`)
-	signAfter    = regexp.MustCompile(`(?i)^\s*(?:[%$€£₺]|(?:TL|TRY|USD|EUR|percent|per cent|yüzde)\b|l[iİı]ra|dolar|dollar|euro)`)
+	signBefore   = regexp.MustCompile(`(?i)(?:[%$€£₺]|\b(?:TL|TRY|USD|EUR|y[üu]zde|percent))[\s\p{Z}]*$`)
+	signAfter    = regexp.MustCompile(`(?i)^[\s\p{Z}]*(?:[%$€£₺]|(?:TL|TRY|USD|EUR|percent|per cent|y[üu]zde)\b|(?:t[üu]rk )?l[iİı]ra|dolar|dollar|euro)`)
 	attached     = regexp.MustCompile(`^(?:[\p{L}\p{N}_]|['’\-]\p{L})`)
 	attachedHead = regexp.MustCompile(`[\p{L}\p{N}_]$`)
 )
