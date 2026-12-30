@@ -202,6 +202,8 @@ watch(
 }
 
 .scroller {
+  /* Hidden labels are positioned. They must scroll in here, not make the document longer. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
