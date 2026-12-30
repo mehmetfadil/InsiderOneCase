@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
 
+import { canSubmit } from '../../domain/input'
 import AppIcon from '../ui/AppIcon.vue'
 import GrowingTextarea from '../ui/GrowingTextarea.vue'
+import LengthHint from '../ui/LengthHint.vue'
 
 const props = defineProps<{ text: string; editable: boolean }>()
 const emit = defineEmits<{ resend: [text: string] }>()
@@ -28,10 +30,11 @@ function resend() {
 <template>
   <form v-if="editing && editable" class="editor" @submit.prevent="resend">
     <GrowingTextarea ref="input" v-model="newText" aria-label="Brief" @keydown.esc="editing = false" />
-    <p>A changed brief gives you a new audience and new messages.</p>
+    <LengthHint :text="newText" />
+    <p class="note">A changed brief gives you a new audience and new messages.</p>
     <div class="actions">
       <button class="button" type="button" @click="editing = false">Cancel</button>
-      <button class="button primary" type="submit" :disabled="!newText.trim()">
+      <button class="button primary" type="submit" :disabled="!canSubmit(newText)">
         Write a new draft
       </button>
     </div>
@@ -71,7 +74,7 @@ function resend() {
   background: var(--surface);
 }
 
-.editor p {
+.note {
   color: var(--ink-soft);
   font-size: 13px;
 }

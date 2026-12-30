@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, useId, useTemplateRef } from 'vue'
 
+import { canSubmit } from '../../domain/input'
 import AppIcon from '../ui/AppIcon.vue'
 import GrowingTextarea from '../ui/GrowingTextarea.vue'
+import LengthHint from '../ui/LengthHint.vue'
 
 const props = defineProps<{
   label: string
@@ -20,7 +22,7 @@ const input = useTemplateRef('input')
 onMounted(() => props.large && input.value?.focus())
 
 function submit() {
-  if (text.value.trim() && !props.busy && !props.disabledHint) emit('submit')
+  if (canSubmit(text.value) && !props.busy && !props.disabledHint) emit('submit')
 }
 
 function onEnter(event: KeyboardEvent) {
@@ -34,21 +36,24 @@ function onEnter(event: KeyboardEvent) {
 <template>
   <form class="box" :class="{ large, disabled: disabledHint }" @submit.prevent="submit">
     <label class="visually-hidden" :for="id">{{ label }}</label>
-    <div class="scroll">
-      <GrowingTextarea
-        :id="id"
-        ref="input"
-        v-model="text"
-        :placeholder="disabledHint ?? placeholder"
-        :disabled="Boolean(disabledHint)"
-        @keydown.enter="onEnter"
-      />
+    <div class="field">
+      <div class="scroll">
+        <GrowingTextarea
+          :id="id"
+          ref="input"
+          v-model="text"
+          :placeholder="disabledHint ?? placeholder"
+          :disabled="Boolean(disabledHint)"
+          @keydown.enter="onEnter"
+        />
+      </div>
+      <LengthHint :text="text" />
     </div>
     <button
       class="send"
       type="submit"
       aria-label="Send"
-      :disabled="!text.trim() || busy || Boolean(disabledHint)"
+      :disabled="!canSubmit(text) || busy || Boolean(disabledHint)"
     >
       <AppIcon name="send" />
     </button>
@@ -76,10 +81,13 @@ function onEnter(event: KeyboardEvent) {
   box-shadow: none;
 }
 
-.scroll {
+.field {
   flex: 1;
-  max-height: 40vh;
   min-width: 0;
+}
+
+.scroll {
+  max-height: 40vh;
   padding: 6px 0;
   overflow-y: auto;
 }
