@@ -44,6 +44,7 @@ The whole flow exists end to end, in the web interface and over the API: briefs,
 - `docker-compose.yml`, `Makefile`, `.env.example`
 - `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runners for `make test`
 - `DECISIONS.md`: why the main choices were made
+- `ai-sessions/`: raw logs of the AI sessions
 
 ## Working rules
 
@@ -172,5 +173,5 @@ To save tokens, a reviewer subagent (Opus 5.6) reviews once for every three PRs:
 
 ## AI session logs
 
-- The delivery includes the raw `.jsonl` log of every session, subagents included, in `ai-sessions/`.
-- `ai-sessions/` stays in `.gitignore` until delivery. Before committing the logs, mask API keys, passwords and personal data. Do not edit or summarize anything else.
+- `ai-sessions/` holds the raw `.jsonl` logs of the sessions, subagents included. Its `README.md` says what is masked and what is left out.
+- Before committing a log, mask API keys, passwords and personal data. Do not edit or summarize anything else. Do not read the logs for normal work: they are large and describe older states of the code.

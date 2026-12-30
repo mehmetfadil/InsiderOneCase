@@ -11,7 +11,7 @@ The whole campaign flow works end to end, from the brief to the live results, in
 - `delivery` sends the messages to the mock provider, with a shared rate limit, retries and consent checks
 - `tracking` counts the results, and the page shows them live
 
-The app has not been tried with the real Claude API yet. The eval set was run with DeepSeek, see [Eval set](#eval-set) and the [known limitations](#known-limitations). The design decisions are in [`DECISIONS.md`](DECISIONS.md).
+The app has not been tried with the real Claude API yet. The eval set was run with DeepSeek, see [Eval set](#eval-set) and the [known limitations](#known-limitations). The design decisions are in [`DECISIONS.md`](DECISIONS.md), and the raw logs of the AI sessions in [`ai-sessions/`](ai-sessions/README.md).
 
 ## Prerequisites
 
