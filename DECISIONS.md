@@ -251,3 +251,31 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 **Why:** `delivery` then needs no user data from `composer`.
 
 **Trade-off:** Name, phone number and email address pass through RabbitMQ and are stored in `delivery`'s database. They are never logged.
+
+## 22. Live statistics in `tracking`
+
+**Decision:**
+- `delivery` publishes one event when a message reaches a final status, and none for a waiting message. Status and event are saved in one SQL statement, which costs no extra round trip to the database.
+- The event identifies a message by its ID in `delivery` and has no user ID, recipient or text.
+- `tracking` stores the newest status of each message and a count per campaign, channel, status and reason. Both change in one statement, for up to 500 events at once.
+- Each open stream reads the counts once per second and sends the campaigns that changed. The first event has all campaigns.
+- Reasons are fixed codes, listed in the README. The browser translates them.
+
+**Why:** The browser computes the waiting messages from the target, so an event for them would only double the traffic. With the counts, reading stays fast with many messages. All events of a campaign change the same few counts, so one commit per event would limit the speed. Every stream reads the database, so it is correct with any number of `tracking` replicas, whichever one counted an event.
+
+**Alternatives:**
+- Count the messages at every read. Simpler, but slower with every message.
+- Announce approved campaigns to `tracking`. Not done: `delivery` would need an extra event, and a campaign without results shows the same numbers either way.
+- Push changes between the replicas. Faster, but it needs one more mechanism.
+
+**Trade-off:** `tracking` does not know a campaign before its first result. Every open stream costs one small query per second. The statistics lag by up to about 2 s.
+
+## 23. Metrics without a client library
+
+**Decision:** `composer`, `delivery` and `tracking` serve `GET /metrics` in the Prometheus text format, written by a small package of our own. Backlogs and results are read from the database at each request. Attempts, retries, 429s and the send rate are counted in memory by each `delivery` replica. Labels are only channel, status, outcome and reason.
+
+**Why:** The format is a few lines of text, and the official library brings several dependencies. No Prometheus server is included, because the case asks only for the endpoints.
+
+**Alternative:** The official Go client library.
+
+**Trade-off:** No histograms. The counters in memory start at 0 after a restart, which Prometheus handles.

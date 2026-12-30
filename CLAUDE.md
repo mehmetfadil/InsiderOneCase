@@ -6,7 +6,7 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, consent changes that reach `delivery` through an outbox, and sending from `delivery` to the mock provider exist. Nothing publishes approved messages yet, so sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, sending from `delivery` to the mock provider, live statistics in `tracking` and metrics exist. Nothing publishes approved messages yet, so sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
@@ -15,16 +15,18 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - Test: `make test` (never two runs at once on one machine)
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
+- Metrics of one `delivery` replica: `docker compose exec --index 1 delivery /delivery healthcheck /metrics`
 
 ## Layout
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-    - `composer/internal/`: `audience`, `outbox`, `seed`
-    - `delivery/internal/`: `consent`, `consumer`, `sending`
+    - `composer/internal/`: `audience`, `seed`
+    - `delivery/internal/`: `consent`, `sending`
+    - `tracking/internal/`: `stats`
     - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
-    - `composer/migrations/`, `delivery/migrations/`: SQL migrations
-  - `internal/`: shared packages `config`, `events`, `health`, `migrate`, `rabbitmq`, `service`, `testenv`
+    - `composer/migrations/`, `delivery/migrations/`, `tracking/migrations/`: SQL migrations
+  - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
 - `infra/postgres/init.sh`: creates the database and user of each service
 - `docker-compose.yml`, `Makefile`, `.env.example`
 - `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runner for `make test`
