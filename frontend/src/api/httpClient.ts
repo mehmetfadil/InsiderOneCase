@@ -3,6 +3,7 @@ import { openEventStream } from './eventStream'
 import type { Campaign, CampaignStats, CampaignSummary, ContentDelta, ErrorBody } from './types'
 
 const CAMPAIGNS = '/api/campaigns'
+const TIMEOUT_MS = 15_000
 
 async function request(method: string, path: string, body?: unknown): Promise<Campaign> {
   let response: Response
@@ -11,6 +12,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Ca
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch {
     throw unreachable()

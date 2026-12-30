@@ -1,0 +1,130 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import { ApiError, type ApiClient, type CampaignHandlers } from '../api/client'
+import { setApi } from '../api/instance'
+import { campaign, content, followUp, turn } from '../testing/builders'
+import { useCampaignStore } from './campaigns'
+
+let handlers: CampaignHandlers
+let fake: { [K in keyof ApiClient]: ReturnType<typeof vi.fn> }
+
+function saved(sms: string, version: number) {
+  return campaign({ version, turns: [turn({ content: content({ sms, edited: true }) })] })
+}
+
+async function openStore() {
+  const store = useCampaignStore()
+  await store.open(7)
+  return store
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  setActivePinia(createPinia())
+  fake = {
+    getCampaign: vi.fn(async () => campaign()),
+    createCampaign: vi.fn(),
+    sendMessage: vi.fn(),
+    regenerate: vi.fn(),
+    retry: vi.fn(),
+    saveContent: vi.fn(async (_id, version, texts) => saved(texts.sms, version + 1)),
+    approve: vi.fn(async (_id, version) =>
+      campaign({ status: 'approved', version: version + 1 }),
+    ),
+    watchCampaigns: vi.fn((_id, value) => {
+      handlers = value
+      return () => {}
+    }),
+    watchStats: vi.fn(),
+  }
+  setApi(fake as unknown as ApiClient)
+})
+
+it('saves an edit after a pause and blocks approval until then', async () => {
+  const store = await openStore()
+  store.edit('sms', 'a')
+  store.edit('sms', 'ab')
+  expect(store.blockers).toEqual(['Checking your changes…'])
+  await vi.runAllTimersAsync()
+  expect(fake.saveContent).toHaveBeenCalledOnce()
+  expect(store.edits).toBeNull()
+  expect(store.texts?.sms).toBe('ab')
+  expect(store.blockers).toEqual([])
+})
+
+it('keeps what is typed while a save is running, and saves that too', async () => {
+  const store = await openStore()
+  store.edit('sms', 'first')
+  const flushed = store.flush()
+  store.edit('sms', 'second')
+  expect(await flushed).toBe(true)
+  expect(fake.saveContent.mock.calls.map(([, version, texts]) => [version, texts.sms])).toEqual([
+    [3, 'first'],
+    [4, 'second'],
+  ])
+})
+
+it('saves again on the latest version after a conflict', async () => {
+  const store = await openStore()
+  fake.saveContent.mockRejectedValueOnce(new ApiError('stale_version', 'old'))
+  fake.getCampaign.mockResolvedValue(campaign({ version: 9 }))
+  store.edit('sms', 'mine')
+  expect(await store.flush()).toBe(true)
+  expect(fake.saveContent).toHaveBeenLastCalledWith(7, 9, expect.objectContaining({ sms: 'mine' }))
+})
+
+it('does not approve when the edits cannot be saved', async () => {
+  const store = await openStore()
+  fake.saveContent.mockRejectedValue(new ApiError('unreachable', 'offline'))
+  store.edit('sms', 'mine')
+  expect(await store.approve()).toBe(false)
+  expect(fake.approve).not.toHaveBeenCalled()
+  expect(store.edits?.sms).toBe('mine')
+})
+
+it('approves the saved version once, even on a double click', async () => {
+  const store = await openStore()
+  store.edit('sms', 'mine')
+  await Promise.all([store.approve(), store.approve()])
+  expect(fake.approve).toHaveBeenCalledOnce()
+  expect(fake.approve).toHaveBeenCalledWith(7, 4)
+  expect(store.campaign?.status).toBe('approved')
+})
+
+it('drops edits when a newer draft replaces the one they belong to', async () => {
+  const store = await openStore()
+  store.edit('sms', 'mine')
+  handlers.onCampaign(campaign({ version: 4, turns: [turn(), followUp()] }))
+  expect(store.edits).toBeNull()
+  expect(store.draft?.id).toBe(2)
+})
+
+it('removes a partly streamed draft when the answer turns out to be invalid', async () => {
+  const store = await openStore()
+  const writing = turn({ status: 'generating', content: null, checks: null })
+  handlers.onCampaign(campaign({ status: 'generating', version: 4, turns: [writing] }))
+  handlers.onContentDelta({ campaign_id: 7, version: 4, turn_id: 1, field: 'sms', text: 'Hi' })
+  expect(store.campaign?.turns[0]?.content?.sms).toBe('Hi')
+
+  const retrying = turn({ status: 'retrying', content: null, checks: null })
+  handlers.onCampaign(campaign({ status: 'retrying', version: 5, turns: [retrying] }))
+  expect(store.campaign?.turns[0]?.content).toBeNull()
+})
+
+it('ignores an answer for a campaign that is no longer open', async () => {
+  const store = await openStore()
+  fake.getCampaign.mockResolvedValue(campaign({ id: 8 }))
+  const opening = store.open(8)
+  handlers.onCampaign(campaign({ version: 99 }))
+  await opening
+  expect(store.campaign?.id).toBe(8)
+})
+
+it('saves pending edits before it opens another campaign', async () => {
+  const store = await openStore()
+  store.edit('sms', 'mine')
+  await store.open(null)
+  expect(fake.saveContent).toHaveBeenCalledWith(7, 3, expect.objectContaining({ sms: 'mine' }))
+  expect(store.openId).toBeNull()
+})
