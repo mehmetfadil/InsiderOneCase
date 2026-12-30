@@ -52,6 +52,15 @@ it.each<Condition>([
   expect(conditionLabels([count('at_most', 3), other])[0]).toBe('Made at most 3 purchases')
 })
 
+it('shows a calendar year as its first day', () => {
+  expect(
+    conditionLabels([
+      { type: 'purchased', days: 364, year: 2026 },
+      { type: 'not_purchased', days: 30 },
+    ]),
+  ).toEqual(['Bought something since 1 January 2026', 'Bought nothing in the last 30 days'])
+})
+
 it('does not call an unclear amount unsupported', () => {
   expect(PROBLEM_TITLES.unclear_amount).toBe('An amount is not clear')
   expect(problemPrefix('unclear_amount')).toBe('You wrote')

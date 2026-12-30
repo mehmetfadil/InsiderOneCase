@@ -88,9 +88,10 @@ export type Comparison = 'more_than' | 'at_least' | 'less_than' | 'at_most' | 'e
 
 export type Condition =
   | { type: 'city'; cities: string[] }
-  | { type: 'added_to_cart'; days: number }
-  | { type: 'purchased'; days: number }
-  | { type: 'not_purchased'; days: number }
+  // With a year, the period starts on 1 January of it instead of days ago.
+  | { type: 'added_to_cart'; days: number; year?: number }
+  | { type: 'purchased'; days: number; year?: number }
+  | { type: 'not_purchased'; days: number; year?: number }
   | { type: 'purchase_count'; comparison: Comparison; count: number }
   /** In kuruş, like `purchases.amount_minor`. */
   | { type: 'total_spend'; comparison: Comparison; amount_minor: number }

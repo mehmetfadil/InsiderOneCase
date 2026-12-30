@@ -52,16 +52,20 @@ export function conditionLabels(conditions: Condition[]): string[] {
   })
 }
 
+function period({ days, year }: { days: number; year?: number }): string {
+  return year ? `since 1 January ${year}` : `in the last ${plural(days, 'day', 'days')}`
+}
+
 function conditionLabel(condition: Condition): string {
   switch (condition.type) {
     case 'city':
       return `Lives in ${new Intl.ListFormat('en', { type: 'disjunction' }).format(condition.cities)}`
     case 'added_to_cart':
-      return `Added to cart in the last ${plural(condition.days, 'day', 'days')}`
+      return `Added to cart ${period(condition)}`
     case 'purchased':
-      return `Bought something in the last ${plural(condition.days, 'day', 'days')}`
+      return `Bought something ${period(condition)}`
     case 'not_purchased':
-      return `Bought nothing in the last ${plural(condition.days, 'day', 'days')}`
+      return `Bought nothing ${period(condition)}`
     case 'purchase_count':
       if (condition.comparison === 'exactly' && condition.count === 0) return 'Never bought anything'
       if (condition.comparison === 'at_least' && condition.count === 1) return 'Bought something before'
