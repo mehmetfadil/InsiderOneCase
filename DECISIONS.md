@@ -108,13 +108,13 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login. `composer` and `tracking` will accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and will reject state-changing requests from another origin. Both checks come before the approval endpoint, and the existing consent endpoint needs them too.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. The approval checks everything again with the current data, in one database snapshot, and saves the counts per channel and all messages in the same transaction. Consent is still checked right before each send. There is no login. `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and reject state-changing requests from another origin. The check covers everything under `/api`, including the consent endpoint and the event streams. `/health` and `/metrics` stay outside it, because containers reach them by service name.
 
 **Why:** It keeps the work on the core flow. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
 
 **Alternatives:** An editable segment rule; user accounts.
 
-**Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This will be listed in the README limitations.
+**Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This is listed in the README limitations.
 
 ## 11. Frontend stack and interface
 
@@ -131,6 +131,8 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 ## 12. Outbox for published events
 
 **Decision:** An event is written to the database in the same transaction as the data and then published to RabbitMQ. This is used in `composer` and for `delivery -> tracking`.
+
+In `composer`, consent changes and approved messages have separate publishers. With one publisher in the order of saving, a withdrawn consent would wait until all messages of a big campaign are published (33 s for about 198,000 messages).
 
 **Why:** A crash between saving the data and publishing does not lose the event.
 
@@ -261,7 +263,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Why:** `delivery` then needs no user data from `composer`.
 
-**Trade-off:** Name, phone number and email address pass through RabbitMQ and are stored in `delivery`'s database. They are never logged.
+**Trade-off:** Name, phone number and email address pass through `composer`'s outbox and RabbitMQ and are stored in `delivery`'s database. They are never logged.
 
 ## 22. Live statistics in `tracking`
 

@@ -11,11 +11,13 @@ The campaign flow described above is only partly implemented. What exists:
 - 3,000 made-up users with cart and purchase history and SMS/email consents
 - consent changes that reach `delivery` through an outbox and a dedicated queue
 - drafts in `composer`: a brief becomes an audience and SMS/email texts, with Claude or with a mock LLM, over an HTTP API with live updates
+- approval in `composer`: it checks the draft again, locks the campaign and publishes one message per person and channel
 - sending approved messages from `delivery` to the mock provider, with a shared rate limit, retries and consent checks
 - results that reach `tracking` through an outbox in `delivery`, counted per campaign and streamed live to the browser
 - metrics in the Prometheus text format
+- a `Host` and origin check in front of the API of `composer` and `tracking`
 
-Sending works, but it cannot be started from the app yet: approval is not built, so nothing publishes approved messages. The frontend is not built either. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
+The whole flow works over the HTTP API, from the brief to the live results. The frontend is not built yet. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
 
 ## Prerequisites
 
@@ -64,6 +66,7 @@ curl -i -X PUT http://127.0.0.1:8081/api/users/1/consents/sms -d '{"granted": fa
 | --- | --- | --- |
 | 200 | The consent now has the requested value | `{"user_id":1,"channel":"sms","granted":false,"version":2}` |
 | 400 | Invalid user ID, channel or body | `{"error":"..."}` |
+| 403 | Refused by the [host and origin check](#host-and-origin-check) | `{"error":"...","code":"invalid_request"}` |
 | 404 | No such user | `{"error":"user not found"}` |
 | 500 | Internal error | `{"error":"internal error"}` |
 
@@ -81,7 +84,7 @@ Reset, which also deletes all PostgreSQL and RabbitMQ data and the keys the mock
 docker compose down -v
 ```
 
-### Creating a draft
+### Creating and approving a campaign
 
 There is no interface yet, but the API works without one. Start a draft and look at it a few seconds later:
 
@@ -89,6 +92,15 @@ There is no interface yet, but the API works without one. Start a draft and look
 curl -X POST http://127.0.0.1:8081/api/campaigns -d '{"brief": "Remind people in Ankara about 20% off."}'
 curl http://127.0.0.1:8081/api/campaigns/1
 ```
+
+When `status` is `draft`, approve it with the `version` from that answer. **This starts the sending.** For example, with version 3:
+
+```sh
+curl -X POST http://127.0.0.1:8081/api/campaigns/1/approve -d '{"version": 3}'
+curl -N http://127.0.0.1:8082/api/tracking/events
+```
+
+The second command shows the results live. They add up to `recipients` of the approved campaign, which counts the people per channel.
 
 Without `ANTHROPIC_API_KEY`, a mock LLM writes the drafts. It recognizes common briefs in Turkish and English by keywords and is not a language model. With a key, only Claude is used; the mock never replaces it when the API fails.
 
@@ -102,15 +114,18 @@ Without `ANTHROPIC_API_KEY`, a mock LLM writes the drafts. It recognizes common 
 | `POST /api/campaigns/{id}/retry` | | Skips the wait before a retry, or tries again after an error |
 | `POST /api/campaigns/{id}/cancel` | `version` | Cancels a requested change |
 | `PUT /api/campaigns/{id}/content` | `version`, `sms`, `email_subject`, `email_body` | Saves the marketer's own texts |
+| `POST /api/campaigns/{id}/approve` | `version` | Locks the campaign and sends it. Approving again returns the approved campaign and sends nothing twice |
 
 Every action returns the campaign. `version` is the version the marketer saw. Errors have the form `{"error": "...", "code": "..."}`:
 
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `invalid_request` | The body is not valid, a brief or message is empty or longer than 4,000 characters, or there is nothing to change or cancel |
+| 403 | `invalid_request` | Refused by the [host and origin check](#host-and-origin-check) |
 | 404 | `not_found` | No such campaign |
 | 409 | `stale_version` | The campaign changed in the meantime, or a draft is being written |
-| 409 | `locked` | The campaign is approved |
+| 409 | `locked` | The campaign is approved and cannot be changed |
+| 409 | `approval_blocked` | The draft cannot be approved, see [Approval](#approval) |
 | 500, 503 | `internal` | Internal error, or live updates are not available |
 
 ## Tests
@@ -161,7 +176,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
                +-> mock provider        (HTTP, treated as an external system)
 ```
 
-- Three Go services form a one-way event chain and never call each other directly. A service saves each event in an outbox table, in the same transaction as the change it describes, and publishes it from there. `composer` publishes only consent changes so far. `delivery` consumes them from its own queue, `delivery.consents`, and keeps a local copy, replacing it only with a greater version. It also consumes approved messages (see [Sending](#sending)). `tracking` consumes the results of `delivery` (see [Live statistics](#live-statistics)). **Not built yet:** publishing approved messages from `composer`.
+- Three Go services form a one-way event chain and never call each other directly. A service saves each event in an outbox table, in the same transaction as the change it describes, and publishes it from there. `composer` publishes consent changes and approved messages, each kind with its own publisher, so a big campaign does not hold up consent changes. `delivery` consumes the consent changes from their own queue, `delivery.consents`, and keeps a local copy, replacing it only with a greater version. It also consumes the approved messages (see [Sending](#sending)). `tracking` consumes the results of `delivery` (see [Live statistics](#live-statistics)).
 - One PostgreSQL container holds three databases, one per service, each with its own user. A service cannot connect to another service's database.
 - The mock provider serves `POST /messages` (with an `Idempotency-Key` header), `GET /accepted` and `GET /health/live`. It publishes no host port. It saves accepted keys in `/data/accepted-keys` on the volume `mock-provider-data`; keys that arrive together share one disk sync, and it reports success only after the sync.
 
@@ -175,9 +190,36 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - **Workers.** Every `composer` replica works on up to 4 drafts at a time. The state is in PostgreSQL. A lease of 30 s, renewed while the call runs, gives each draft to one worker, and an answer is saved only by the worker that holds the lease. If a worker crashes, another one starts again when the lease ends, and that counts as a failed attempt.
 - **Live updates.** Changes reach the event streams of all replicas through PostgreSQL `LISTEN`/`NOTIFY`.
 
+## Approval
+
+An approval is one transaction in `composer`. It locks the campaign, reads the audience and the consents from one snapshot, checks the texts, and saves the approval, the number of targeted messages per channel and one outbox event per person and channel. The event has the personalized text. Only people who agreed to a channel are included.
+
+The approval is refused with `approval_blocked` while:
+
+- there is no complete draft for the current brief
+- the SMS, email subject or email body is empty, or would be for someone after personalization
+- a text contains a `{{...}}` other than `{{first_name}}`, `{{last_name}}` and `{{city}}`
+- the SMS of anyone who gets it is over 160 characters, or the email subject over 80, after personalization
+- nobody in the audience agreed to a channel
+
+All of this is checked again with the current data, so an approval can be refused although the draft was fine when it was written. The people who are now over a limit are then saved in `checks` of the draft, and its `version` grows by 1. The audience is counted again too: whoever matches at the moment of the approval gets the message.
+
+Afterwards the texts and the audience cannot be changed. If two approvals, or an approval and an edit, arrive at the same time, also at different replicas, one of them wins and the other sees the result.
+
+Measured on one development machine: approving the 3,882 messages of all 3,000 seeded users took less than 0.1 s. With 100,000 users and 197,862 messages it took 2 to 3 s and at most 60 MiB of memory in `composer`; with an email body of about 2,000 characters it took 5.4 s. Publishing them took 33 s, and a consent change made meanwhile reached `delivery` in under 1 s. An approval that takes longer than 12 s is undone and answers with an error.
+
+## Host and origin check
+
+The app has no login. So that other websites cannot use it through the marketer's browser, `composer` and `tracking` check every request under `/api`:
+
+- `Host` must be `localhost` or `127.0.0.1`, on any port. This stops DNS rebinding.
+- A request that can change something and has an `Origin` header must come from the same origin, `http://` plus `Host`. Without the header, as with `curl`, it is accepted.
+
+Everything else gets a 403. A proxy in front of the services must pass on the `Host` of the browser. `/health` and `/metrics` are not checked, because containers reach them by service name.
+
 ## Sending
 
-`delivery` takes approved messages from the queue `delivery.messages` (exchange `composer.events`, routing key `message.approved`). Nothing in `composer` publishes this event yet, so sending cannot be started from the app.
+`delivery` takes approved messages from the queue `delivery.messages` (exchange `composer.events`, routing key `message.approved`).
 
 - The `messages` table holds one row per campaign, channel and user, so a repeated event adds nothing. Every attempt for a row uses the same idempotency key.
 - The `channels` table is the rate limiter that all replicas share. Each channel stays under 100 messages per second, with evenly spaced send slots.
@@ -222,7 +264,7 @@ An event is named `stats`, and its data is:
 
 The first event has every campaign with at least one result, or an empty list. After that, at most one event per second has the campaigns that changed, with their full numbers. A quiet stream gets a comment every 15 s. When the database cannot be read, the stream ends, and a new connection gets a 503 until it can.
 
-An approved campaign without a result is not in the list, because `tracking` learns about a campaign from its first result. The number of targeted messages comes from `composer`.
+An approved campaign without a result is not in the list, because `tracking` learns about a campaign from its first result. The number of targeted messages comes from `composer` (`recipients` of the campaign).
 
 ## Metrics
 
@@ -245,7 +287,10 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 
 ## Known limitations
 
-- Approval and the frontend are not implemented. Drafts, sending and statistics work, but nothing connects the drafts to the sending yet.
+- The frontend is not implemented. The app can only be used through its HTTP API.
+- An approval cannot be undone, and there is no way to stop a campaign that is being sent.
+- The audience is counted again at the approval. It can differ from the number the marketer saw in the draft, and the approval does not ask again.
+- An approval that takes longer than 12 s fails. With 100,000 users it took up to 5.4 s, but longer texts, more users or a slower machine can exceed the limit.
 - The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
 - The mock LLM knows only common phrases and 14 cities. It can misread other briefs.
 - Values are found by rules. Person names, unusual coupon codes and amounts written in words can be missed; they then reach Claude and are not checked.
@@ -254,7 +299,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - Briefs, messages and masked values are stored unencrypted.
 - The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. A month counts as 30 days and a year as 365.
 - A number of purchases or a total within a period is not supported, and neither is a number without a comparison, such as "customers with 3 purchases".
-- An audience is counted when the draft is written, and its length checks are done when the draft is written or edited. Both can be out of date later.
+- The numbers and length checks of a draft are from when it was written or edited, and can be out of date until the approval checks them again.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
 - A person who has consented is skipped if their consent record arrives after the last check.
@@ -267,9 +312,10 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The statistics do not list an approved campaign until its first message has a final status.
 - Every open statistics stream reads all counts once per second. This depends on the number of campaigns and open streams, not on the number of messages.
 - `tracking` can run several replicas, but `docker-compose.yml` gives it a fixed host port, so `--scale tracking=2` fails.
-- Published outbox rows are not deleted, and neither are the rows of finished messages in `delivery` and `tracking`.
+- Published outbox rows are not deleted, and neither are the rows of finished messages in `delivery` and `tracking`. The outbox of `composer` and the messages in `delivery` therefore keep names, phone numbers, email addresses and texts, unencrypted.
 - The seeded history is dated relative to the first seed run and does not move. Conditions on "the last 30 days" of cart additions or purchases match fewer users after a few days and none after about 30. `docker compose down -v` resets this, but deletes all data.
 - Amounts are in Turkish lira only. The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without any currency is read as lira.
 - PostgreSQL is a single container. If it goes down, all three services are affected.
 - The app has no login, so the published ports are bound to 127.0.0.1 only.
-- `composer` and `tracking` do not check the `Host` header yet, and `composer` does not check the request origin, so a malicious website could change consents and campaigns, or read campaigns, statistics and metrics through DNS rebinding.
+- `/metrics` and `/health` have no `Host` check, so a malicious website could read them through DNS rebinding. They contain only totals and the state of the service.
+- Anyone who can open the published ports, such as another program on the same machine, can use the API: a request without an `Origin` header is accepted.
