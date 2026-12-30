@@ -82,7 +82,9 @@ function onEnter(event: KeyboardEvent) {
 }
 
 .field {
+  display: grid;
   flex: 1;
+  gap: 6px;
   min-width: 0;
 }
 
