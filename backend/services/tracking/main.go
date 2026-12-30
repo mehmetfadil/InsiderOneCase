@@ -55,5 +55,6 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	stats.Register(mux, db, ctx)
 	return service.Serve(ctx, mux)
 }
