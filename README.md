@@ -124,7 +124,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - The `channels` table is the rate limiter that all replicas share. Each channel stays under 100 messages per second, with evenly spaced send slots.
 - A message gets a first attempt and up to 5 retries, within 30 minutes of the first attempt. A request times out after 5 s. Retries go before new messages.
 - A 429 pauses the channel for all replicas and does not use up a retry. The pause follows `Retry-After`: 5 s if it is missing or invalid, at most 24 h.
-- Consent is checked just before the send slot.
+- Consent is checked before every attempt, just before the send slot: normally 10 to 20 ms before the request, at most about 2 s when the database is slow.
 
 | Status | Reason |
 | --- | --- |
@@ -142,6 +142,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - If the outcome of an attempt is unknown, the message may have arrived although it is shown as `failed` or `skipped`.
 - After a network stall, requests can arrive together: the provider may briefly see slightly more than 100 messages of a channel in one second, although fewer were sent.
 - A slow database lowers sending throughput.
+- After the provider container stops and returns, sending may resume a few seconds late, because Docker name lookups started during the outage still hang. Messages due in that time use up attempts.
 - Events that `delivery` cannot process go to the `delivery.consents.dead` or `delivery.messages.dead` queue and are not reprocessed.
 - Published outbox rows are not deleted.
 - The seeded history is dated relative to the first seed run and does not move. Conditions on "the last 30 days" of cart additions or purchases match fewer users after a few days and none after about 30. `docker compose down -v` resets this, but deletes all data.
