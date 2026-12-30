@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import type { Comparison, Condition } from '../api/types'
+import type { Comparison, Condition, Problem } from '../api/types'
 import {
   conditionLabels,
   isAboutConditions,
@@ -62,12 +62,12 @@ it('asks about words that were not understood without calling them unsupported',
   expect(PROBLEM_TITLES.not_understood).toBe('This was not understood')
   expect(problemPrefix('not_understood')).toBe('You wrote')
 
-  const problem = {
+  const problem: Problem = {
     kind: 'not_understood',
     message: '',
     conditions: ['loyal'],
     can_retry: false,
-  } as const
+  }
   expect(isAboutConditions(problem, 'brief')).toBe(true)
   // A follow-up cannot change the audience.
   expect(isAboutConditions(problem, 'follow_up')).toBe(false)
@@ -76,12 +76,12 @@ it('asks about words that were not understood without calling them unsupported',
 it('names a wish that cannot be fulfilled without calling the brief wrong', () => {
   expect(PROBLEM_TITLES.unsupported_request).toBe('This cannot be done')
   expect(problemPrefix('unsupported_request')).toBe('Not supported')
-  const problem = {
+  const problem: Problem = {
     kind: 'unsupported_request',
     message: '',
     conditions: ['only email'],
     can_retry: false,
-  } as const
+  }
   expect(isAboutConditions(problem, 'brief')).toBe(false)
 })
 
