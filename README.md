@@ -4,21 +4,14 @@ A marketer writes a campaign brief in natural language, reviews the audience seg
 
 ## Status
 
-The campaign flow described above is only partly implemented. What exists:
+The whole campaign flow works end to end, from the brief to the live results, in the web interface and over the HTTP API:
 
-- the service skeletons, health endpoints and Docker infrastructure
-- a database schema for each service, applied by one-shot migrations
-- 3,000 made-up users with cart and purchase history and SMS/email consents
-- consent changes that reach `delivery` through an outbox and a dedicated queue
-- drafts in `composer`: a brief becomes an audience and SMS/email texts, with Claude or with a mock LLM, over an HTTP API with live updates
-- approval in `composer`: it checks the draft again, locks the campaign and publishes one message per person and channel
-- sending approved messages from `delivery` to the mock provider, with a shared rate limit, retries and consent checks
-- results that reach `tracking` through an outbox in `delivery`, counted per campaign and streamed live to the browser
-- metrics in the Prometheus text format
-- a `Host` and origin check in front of the API of `composer` and `tracking`
-- the web interface
+- a brief becomes an audience and SMS/email texts, written by Claude or, without an API key, by a mock LLM
+- the marketer edits the texts or asks for changes in the chat, and approves the campaign
+- `delivery` sends the messages to the mock provider, with a shared rate limit, retries and consent checks
+- `tracking` counts the results, and the page shows them live
 
-The whole flow works over the HTTP API, from the brief to the live results. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
+The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API. See the [known limitations](#known-limitations). The design decisions are in [`DECISIONS.md`](DECISIONS.md).
 
 ## Prerequisites
 
@@ -36,7 +29,9 @@ docker compose up
 
 Add `-d` to run in the background, and `--build` to rebuild the images after a code change.
 
-Migrations and the seed run first, in the `composer-migrate`, `composer-seed`, `delivery-migrate` and `tracking-migrate` containers. `docker compose ps -a` shows them as `Exited (0)`, which is normal. The seed adds only missing users and never changes existing ones.
+Then open http://127.0.0.1:8080 and [try the whole flow](#trying-the-whole-flow).
+
+Migrations and the seed run first, in the `composer-migrate`, `composer-seed`, `delivery-migrate` and `tracking-migrate` containers. `docker compose ps -a` shows them as `Exited (0)`, which is normal. The seed creates 3,000 made-up users with cart and purchase history and SMS/email consents. It adds only missing users and never changes existing ones.
 
 | Service | URL | Endpoints for operations |
 | --- | --- | --- |
@@ -56,11 +51,22 @@ A later `docker compose up` without `--scale` goes back to 2.
 
 The RabbitMQ management UI is at http://127.0.0.1:15672 (port: `RABBITMQ_UI_PORT`). The default user and password are both `campaign`.
 
-### Interface
+### Trying the whole flow
 
-Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`). The page loads, but it shows a connection error and cannot create a campaign, because the campaign API of `composer` is not built yet.
+1. Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`). After the very first start, wait about half a minute before you approve a campaign, so that `delivery` has all consents.
+2. Type a brief and press Enter, for example:
 
-The demo mode shows every screen without a backend. Its data is made up and kept in memory, so a reload starts over. Simple text matching writes the drafts, not Claude. With Docker:
+   > Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.
+
+3. The answer shows the audience, the number of people who agreed to each channel, and the texts. Edit a text directly, or ask for a change in the chat, such as "SMS'i kısalt". A change in the chat never changes the audience; for another one, edit the brief.
+4. Press "Approve and send" and confirm. **This starts the sending and cannot be undone.** If the audience has grown since the numbers on the page, nothing is sent: the page shows the old and the new numbers, and you approve again.
+5. The page shows live how many messages were sent, failed or were skipped, and why. The sidebar shows these numbers for every campaign.
+
+Without `ANTHROPIC_API_KEY`, a mock LLM writes the drafts, and the page says so. It recognizes common briefs in Turkish and English by keywords and is not a language model. With a key, only Claude is used; the mock never replaces it when the API fails.
+
+### Demo mode of the interface
+
+The demo mode shows every screen without a backend, including those that are hard to reach otherwise, such as a retry or an audience that grows. Its data is made up and kept in memory, so a reload starts over. Simple text matching writes the drafts, neither Claude nor the mock LLM of `composer`. With Docker:
 
 ```sh
 docker build --build-arg VITE_MOCK_API=true -t campaign-demo frontend
@@ -75,9 +81,23 @@ npm ci
 npm run demo
 ```
 
-The buttons under the input fill in briefs for different cases, such as a missing period or an answer that needs retries. "Demo data" at the top right can simulate a lost connection.
+The buttons under the input fill in briefs for the different cases. "Demo data" at the top right can simulate a lost connection.
 
 For work on the frontend, `npm run dev` serves the page and passes `/api` to `composer` and `tracking` on their default ports.
+
+### Stopping and resetting
+
+Stop and remove the containers, keeping the data:
+
+```sh
+docker compose down
+```
+
+Reset, which also deletes all PostgreSQL and RabbitMQ data and the keys the mock provider has accepted:
+
+```sh
+docker compose down -v
+```
 
 ### Changing a consent
 
@@ -97,21 +117,9 @@ curl -i -X PUT http://127.0.0.1:8081/api/users/1/consents/sms -d '{"granted": fa
 
 `version` grows by 1 with every change. Sending the value the consent already has changes nothing and returns the current version.
 
-Stop and remove the containers, keeping the data:
+### Using the API
 
-```sh
-docker compose down
-```
-
-Reset, which also deletes all PostgreSQL and RabbitMQ data and the keys the mock provider has accepted:
-
-```sh
-docker compose down -v
-```
-
-### Creating and approving a campaign
-
-There is no interface yet, but the API works without one. Start a draft and look at it a few seconds later:
+Everything the page does also works with `curl`. Start a draft and look at it a few seconds later:
 
 ```sh
 curl -X POST http://127.0.0.1:8081/api/campaigns -d '{"brief": "Remind people in Ankara about 20% off."}'
@@ -126,8 +134,6 @@ curl -N http://127.0.0.1:8082/api/tracking/events
 ```
 
 The second command shows the results live. They add up to `recipients` of the approved campaign, which counts the people per channel.
-
-Without `ANTHROPIC_API_KEY`, a mock LLM writes the drafts. It recognizes common briefs in Turkish and English by keywords and is not a language model. With a key, only Claude is used; the mock never replaces it when the API fails.
 
 | Request | Body | Does |
 | --- | --- | --- |
@@ -145,12 +151,13 @@ Every action returns the campaign. `version` is the version the marketer saw. Er
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `invalid_request` | The body is not valid, a brief or message is empty or longer than 4,000 characters, or there is nothing to change or cancel |
+| 400 | `invalid_request` | The body is not valid, a brief or message is empty or longer than 4,000 characters, the email subject has a line break, or there is nothing to change or cancel |
 | 403 | `invalid_request` | Refused by the [host and origin check](#host-and-origin-check) |
 | 404 | `not_found` | No such campaign |
 | 409 | `stale_version` | The campaign changed in the meantime, or a draft is being written |
 | 409 | `locked` | The campaign is approved and cannot be changed |
 | 409 | `approval_blocked` | The draft cannot be approved, see [Approval](#approval) |
+| 409 | `audience_grew` | The approval would send more messages on a channel than the campaign showed. The new numbers are saved; approve again with the new `version` |
 | 500, 503 | `internal` | Internal error, or live updates are not available |
 
 ## Tests
@@ -201,7 +208,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
                +-> mock provider        (HTTP, treated as an external system)
 ```
 
-- Three Go services form a one-way event chain and never call each other directly. A service saves each event in an outbox table, in the same transaction as the change it describes, and publishes it from there. `composer` publishes consent changes and approved messages, each kind with its own publisher, so a big campaign does not hold up consent changes. `delivery` consumes the consent changes from their own queue, `delivery.consents`, and keeps a local copy, replacing it only with a greater version. It also consumes the approved messages (see [Sending](#sending)). `tracking` consumes the results of `delivery` (see [Live statistics](#live-statistics)).
+- Three Go services form a one-way event chain and never call each other directly. A service saves each event in an outbox table, in the same transaction as the change it describes, publishes it from there, and deletes it once RabbitMQ has confirmed it. After a crash in between, the event is published again, and the consumers ignore the repetition. `composer` publishes consent changes and approved messages, each kind with its own publisher, so a big campaign does not hold up consent changes. `delivery` consumes the consent changes from their own queue, `delivery.consents`, and keeps a local copy, replacing it only with a greater version. It also consumes the approved messages (see [Sending](#sending)). `tracking` consumes the results of `delivery` (see [Live statistics](#live-statistics)).
 - The frontend is a Vue app. nginx serves it and passes `/api/tracking/` to `tracking` and the rest of `/api/` to `composer`, so the browser has a single origin. The page still loads while a service is down.
 - One PostgreSQL container holds three databases, one per service, each with its own user. A service cannot connect to another service's database.
 - The mock provider serves `POST /messages` (with an `Idempotency-Key` header), `GET /accepted` and `GET /health/live`. It publishes no host port. It saves accepted keys in `/data/accepted-keys` on the volume `mock-provider-data`; keys that arrive together share one disk sync, and it reports success only after the sync.
@@ -224,11 +231,14 @@ The approval is refused with `approval_blocked` while:
 
 - there is no complete draft for the current brief
 - the SMS, email subject or email body is empty, or would be for someone after personalization
+- the email subject has a line break
 - a text contains a `{{...}}` other than `{{first_name}}`, `{{last_name}}` and `{{city}}`
 - the SMS of anyone who gets it is over 160 characters, or the email subject over 80, after personalization
 - nobody in the audience agreed to a channel
 
-All of this is checked again with the current data, so an approval can be refused although the draft was fine when it was written. The people who are now over a limit are then saved in `checks` of the draft, and its `version` grows by 1. The audience is counted again too: whoever matches at the moment of the approval gets the message.
+All of this is checked again with the current data, so an approval can be refused although the draft was fine when it was written. The people who are now over a limit are then saved in `checks` of the draft, and its `version` grows by 1.
+
+The audience is counted again too: whoever matches at the moment of the approval gets the message. If that means more messages on any channel than the marketer was shown, the approval is refused with `audience_grew`. The error names the old and the new number, the new counts are saved and shown, and the marketer has to approve again. With the same number or fewer, the approval goes on.
 
 Afterwards the texts and the audience cannot be changed. If two approvals, or an approval and an edit, arrive at the same time, also at different replicas, one of them wins and the other sees the result.
 
@@ -314,26 +324,26 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 ## Known limitations
 
 - An approval cannot be undone, and there is no way to stop a campaign that is being sent.
-- The audience is counted again at the approval. It can differ from the number the marketer saw in the draft, and the approval does not ask again.
+- The approval asks again only if there are more messages than shown. It does not if there are fewer, or as many for other people. The old number is only in that notice: after a reload, the page shows just the new one.
 - An approval that takes longer than 12 s fails. With 100,000 users it took up to 5.4 s, but longer texts, more users or a slower machine can exceed the limit.
 - The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
 - The mock LLM knows only common phrases and 14 cities. It names another city as unsupported if it can recognize it as one: next to a known city, after "in" or "from", or with a suffix such as "'teki". It can misread other briefs.
 - Values are found by rules. These can be missed; they then reach Claude and are not checked:
   - person names, postal addresses, coupon codes in lower case without quotes
   - amounts and percentages in words ("beş yüz TL", "yüzde otuz"), amounts in kuruş, and "500 (beş yüz) TL"
-  - one end of a range in words ("%20 ile 30 arası", "between 100 and 200 TL")
-  - phone numbers without an area code, card and ID numbers in an unusual grouping, foreign IBANs with a wrong check digit
-  - email addresses such as "ali [at] example.com", links with an uncommon ending and without `https://` or `www.`
+  - one end of a range with spaces around the dash or in words ("%20 - 30", "%20 ile 30 arası", "between 100 and 200 TL")
+  - phone numbers without an area code, card and ID numbers in an unusual grouping, foreign IBANs with a wrong check digit or directly followed by a number
+  - the name in email addresses such as "ali @ example.com" or "ali [at] example.com", links with an uncommon ending and without `https://` or `www.`
 - Spaces can group thousands, so "ilk 100 500 TL" is read as 100,500 TL. The marketer sees the amount in the audience before approving.
 - The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
 - Some prompt injection may get into a draft. Claude has no access to the database or to sending.
 - Briefs, messages and masked values are stored unencrypted.
 - The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. "Last month" and similar periods without a number stop the brief. "Last one month" counts as 30 days and "last one year" as 365. "Never bought" and "bought before" mean no purchase and at least one purchase, ever. "Never" and "hiç" mean this also next to a period for another action; with a period of their own ("son 30 günde hiç alışveriş yapmayanlar") they mean that period.
 - A number of purchases or a total within a period is not supported.
-- The numbers and length checks of a draft are from when it was written or edited, and can be out of date until the approval checks them again.
+- The number of people in a draft is from when the audience was found, and the length checks are from when the texts were written or edited. Both can be out of date until the approval checks them again.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
-- A person who has consented is skipped if their consent record arrives after the last check.
+- A person who has consented is skipped if their consent record arrives after the last check. This can happen right after the very first start: `delivery` saves the 6,000 seeded consents one by one, which took about 17 s on one development machine and longer while the disk was busy. A campaign approved in that time can skip many people.
 - If the outcome of an attempt is unknown, the message may have arrived although it is shown as `failed` or `skipped`.
 - After a network stall, requests can arrive together: the provider may briefly see slightly more than 100 messages of a channel in one second, although fewer were sent.
 - A slow database lowers sending throughput.
@@ -343,7 +353,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The statistics do not list an approved campaign until its first message has a final status.
 - Every open statistics stream reads all counts once per second. This depends on the number of campaigns and open streams, not on the number of messages.
 - `tracking` can run several replicas, but `docker-compose.yml` gives it a fixed host port, so `--scale tracking=2` fails.
-- Published outbox rows are not deleted, and neither are the rows of finished messages in `delivery` and `tracking`. The outbox of `composer` and the messages in `delivery` therefore keep names, phone numbers, email addresses and texts, unencrypted.
+- The rows of finished messages in `delivery` and `tracking` are not deleted. Those in `delivery` keep the phone number or email address and the personalized text, unencrypted.
 - The seeded history is dated relative to the first seed run and does not move. Conditions on "the last 30 days" of cart additions or purchases match fewer users after a few days and none after about 30. `docker compose down -v` resets this, but deletes all data.
 - Amounts are in Turkish lira only. The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without a currency stops the brief. An amount in the offer without one ("900 off") is not masked, not required in the messages and not checked when it is missing.
 - PostgreSQL is a single container. If it goes down, all three services are affected.

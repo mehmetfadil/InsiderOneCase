@@ -1,6 +1,6 @@
 # Decisions
 
-These are design decisions, written before the implementation. The README will state what is actually implemented.
+These are the design decisions. The README states what is implemented and its limitations.
 
 ## 1. Three Go services in a one-way event chain
 
@@ -111,9 +111,9 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. The approval checks everything again with the current data, in one database snapshot, and saves the counts per channel and all messages in the same transaction. Consent is still checked right before each send. There is no login. `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and reject state-changing requests from another origin. The check covers everything under `/api`, including the consent endpoint and the event streams. `/health` and `/metrics` stay outside it, because containers reach them by service name.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. The approval checks everything again with the current data, in one database snapshot, and saves the counts per channel and all messages in the same transaction. If a channel would get more messages than the marketer was shown, the approval is refused once: the new counts are saved, the marketer sees the old and the new number, and has to approve again. The same number or fewer goes on without asking. Consent is still checked right before each send. There is no login. `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and reject state-changing requests from another origin. The check covers everything under `/api`, including the consent endpoint and the event streams. `/health` and `/metrics` stay outside it, because containers reach them by service name.
 
-**Why:** It keeps the work on the core flow. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
+**Why:** It keeps the work on the core flow. The marketer must not send more messages than they agreed to; sending fewer does no harm. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
 
 **Alternatives:** An editable segment rule; user accounts.
 
@@ -143,11 +143,15 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Decision:** An event is written to the database in the same transaction as the data and then published to RabbitMQ. This is used in `composer` and for `delivery -> tracking`.
 
+The row is deleted once RabbitMQ has confirmed the event, never before. The deletion is in the transaction that locks the row, so a crash before it ends keeps the row, and the event is published again. An event that no queue accepted stays too.
+
 In `composer`, consent changes and approved messages have separate publishers. With one publisher in the order of saving, a withdrawn consent would wait until all messages of a big campaign are published (33 s for about 198,000 messages).
 
-**Why:** A crash between saving the data and publishing does not lose the event.
+**Why:** A crash between saving the data and publishing does not lose the event. A published event is not needed any more, and the events of `composer` have names, phone numbers and email addresses.
 
-**Alternative:** Publish directly after saving. Rejected: a crash between the two steps would lose the event.
+**Alternatives:**
+- Publish directly after saving. Rejected: a crash between the two steps would lose the event.
+- Mark the row as published and keep it. Rejected: the table grows with every message and keeps personal data.
 
 **Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. In `tracking`, each message status carries a version number and only a newer one is accepted, so a repeated or late event changes nothing.
 
@@ -211,7 +215,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
-**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These will be listed in the README limitations.
+**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes amounts written in words and unusual spellings can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These are listed in the README limitations.
 
 ## 16. Untrusted briefs and prompt injection
 
