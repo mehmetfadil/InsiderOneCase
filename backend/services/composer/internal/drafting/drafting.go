@@ -40,6 +40,7 @@ const (
 	UnsupportedCurrency  = "unsupported_currency"
 	MissingPeriod        = "missing_period"
 	MissingComparison    = "missing_comparison"
+	MissingCurrency      = "missing_currency"
 	MissingAudience      = "missing_audience"
 	RefusedByModel       = "refused"
 	NoValidAnswer        = "invalid_answer"

@@ -176,6 +176,10 @@ var (
 	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?(\{\{amount_\d+\}\})(?:\s+` + mockAfter + `)?|` +
 		`(?:\b` + mockBefore + `\s+)?(\{\{amount_\d+\}\})(?:'?\w+)?(?:\s+` + mockAfter + `)?(?:\s+\w+){0,2}\s+(?:harca|alisveris yap)`)
 
+	// An amount without a currency is not a token.
+	mockBareSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?\d+(?:[.,]\d+)*\b(?:\s+` + mockAfter + `)?|` +
+		`\b(?:` + mockBefore + `\s+)?\d+(?:[.,]\d+)*(?:'?[a-z]+)?(?:\s+` + mockAfter + `)?\s+harca`)
+
 	mockTurkish    = regexp.MustCompile(`(?i)[çğışöüİ]|\b(indirim|kampanya|sepet|kupon|musteri|herkese|gonder|yap|ekle|olsun)`)
 	mockShorter    = regexp.MustCompile(`\b(short|kisa)`)
 	mockAudience   = regexp.MustCompile(`\b(audience|recipients|kitle\w*|also send|send (it|this) to|(add|include) (people|customers|users))\b|\b(\w+)?'?\w* (de|da) ekle`)
@@ -218,6 +222,7 @@ type mockSegmentAnswer struct {
 	Unsupported  []string        `json:"unsupported_conditions"`
 	NoPeriod     []string        `json:"conditions_without_period"`
 	NoComparison []string        `json:"conditions_without_comparison"`
+	NoCurrency   []string        `json:"conditions_without_currency"`
 	Tokens       []mockRole      `json:"tokens"`
 }
 
@@ -238,7 +243,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(in.Brief)
 	answer := mockSegmentAnswer{
 		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
-		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, NoComparison: []string{}, Tokens: []mockRole{},
+		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
 	}
 	runes, folded := []rune(campaign), string(fold(campaign))
 	if !mockCampaign.MatchString(folded) {
@@ -311,6 +316,10 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		compare(mockCondition{
 			Type: "total_spend", Comparison: mockComparison(spend[1], spend[3], spend[4], spend[6]), Amount: audienceToken,
 		}, mockSpend)
+	}
+
+	if at := mockBareSpend.FindStringIndex(folded); at != nil {
+		answer.NoCurrency = append(answer.NoCurrency, string(runes[at[0]:at[1]]))
 	}
 
 	switch {

@@ -57,7 +57,7 @@ func segmentJSON(audience, conditions, unsupported, tokens string) string {
 
 func segmentJSONWithoutPeriod(audience, conditions, unsupported, withoutPeriod, tokens string) string {
 	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
-		`],"unsupported_conditions":[` + unsupported + `],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"tokens":[` + tokens + `]}`
+		`],"unsupported_conditions":[` + unsupported + `],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"conditions_without_currency":[],"tokens":[` + tokens + `]}`
 }
 
 // reporting fills one of the empty lists of an answer.
@@ -106,7 +106,9 @@ func TestReadAudience(t *testing.T) {
 		{"amount dropped from the audience", spent, segmentJSON("conditions", ankara, "", both), "invalid"},
 		{"offer used in the audience", spent, segmentJSON("conditions", spend, "", strings.Replace(both, "audience", "offer", 1)), "invalid"},
 		{"invented amount", spent, segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "900", 1), "", both), "invalid"},
-		{"amount without a currency", "People who spent over 900.", segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "900", 1), "", ""), "ok"},
+		{"amount without a currency", "People who spent over 900.", segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "900", 1), "", ""), MissingCurrency},
+		{"amount reported without a currency", "People who spent over 900.", reporting(segmentJSON("missing", "", "", ""), "conditions_without_currency", "spent over 900"), MissingCurrency},
+		{"no report about currencies", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"conditions_without_currency":[],`, "", 1), "invalid"},
 		{"invented amount without a currency", "People who spent over 900.", segmentJSON("conditions", strings.Replace(spend, "{{amount_1}}", "800", 1), "", ""), "invalid"},
 		// The tokens are missing, but asking again would not help.
 		{"unsupported condition with an amount", "People whose last cart was above 500 TL.",
@@ -170,10 +172,11 @@ func TestMissingPeriodSaysWhatToAdd(t *testing.T) {
 func TestProblemsAreReportedTogether(t *testing.T) {
 	answer := reporting(segmentJSON("missing", "", "", ""), "conditions_without_period", "has a cart")
 	answer = reporting(answer, "conditions_without_comparison", "spent {{amount_1}}")
-	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("Who has a cart and spent 500 TL"))
+	answer = reporting(answer, "conditions_without_currency", "over 900")
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("Who has a cart and spent 500 TL or over 900"))
 	var problem *Problem
 	if !errors.As(err, &problem) || problem.Kind != MissingPeriod || problem.CanRetry || len(problem.Conditions) != 1 ||
-		!strings.Contains(problem.Message, "missing for: spent 500 TL.") {
+		!strings.Contains(problem.Message, "missing for: spent 500 TL.") || !strings.Contains(problem.Message, "currency is also missing for: over 900.") {
 		t.Errorf("got %+v, %v", problem, err)
 	}
 }

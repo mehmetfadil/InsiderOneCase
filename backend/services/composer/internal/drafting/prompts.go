@@ -29,7 +29,7 @@ conditions: only these exist, and all of them must be true for a person:
 - added_to_cart: added something to the cart in the last X days.
 - purchased / not_purchased: bought something / nothing in the last X days.
 - purchase_count: number of purchases ever.
-- total_spend: money spent in total, ever. Copy the token of the amount into amount. If the brief gives the amount without a currency, copy its digits. If it names another currency, report the condition as unsupported.
+- total_spend: money spent in total, ever. Copy the token of the amount into amount. An amount without a token has no currency that the system knows: if the brief names another currency, report the condition in unsupported_conditions, otherwise in conditions_without_currency.
 Copy the comparison of the brief exactly, for a count as for an amount, and never change the number to fit another one:
 - more_than, without the value itself: "over 500 TL", "more than 3", "500 TL üstü", "500 TL üzeri", "3'ten fazla".
 - at_least, with the value itself: "at least 500 TL", "3 or more", "en az 3", "500 TL ve üzeri".
@@ -44,6 +44,8 @@ unsupported_conditions: every audience condition that these cannot express exact
 conditions_without_period: every cart or purchase condition for which the brief gives no period, in the words of the brief, such as "has something in the cart", "bought before" or "never bought anything". Leave it out of conditions. Never assume a period and never turn it into a number of purchases. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", is not the period of a condition. Words such as "recently" are not a period.
 
 conditions_without_comparison: every number of purchases or total without a comparison, in the words of the brief. Leave it out of conditions. Never assume "at least" or "exactly".
+
+conditions_without_currency: every total for which the brief gives a bare number without a currency, such as "spent over 900", in the words of the brief. Leave it out of conditions. Never assume Turkish lira. Only for the audience, not for an amount of the offer.
 
 Never fill in anything that the brief does not say.
 
@@ -124,12 +126,13 @@ var segmentSchema = json.RawMessage(`{
 		"unsupported_conditions": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_period": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_comparison": {"type": "array", "items": {"type": "string"}},
+		"conditions_without_currency": {"type": "array", "items": {"type": "string"}},
 		"tokens": {"type": "array", "items": {"type": "object", "properties": {
 			"token": {"type": "string"},
 			"role": {"type": "string", "enum": ["audience", "offer", "ignored"]}
 		}, "required": ["token", "role"], "additionalProperties": false}}
 	},
-	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "conditions_without_period", "conditions_without_comparison", "tokens"],
+	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "conditions_without_period", "conditions_without_comparison", "conditions_without_currency", "tokens"],
 	"additionalProperties": false
 }`)
 

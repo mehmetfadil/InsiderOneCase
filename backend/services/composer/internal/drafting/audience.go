@@ -36,6 +36,7 @@ type segmentAnswer struct {
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
 	// Counts and amounts for which the brief does not say "at least", "exactly" and so on.
 	ConditionsWithoutComparison []string `json:"conditions_without_comparison"`
+	ConditionsWithoutCurrency   []string `json:"conditions_without_currency"`
 	Tokens                      []struct {
 		Token string       `json:"token"`
 		Role  masking.Role `json:"role"`
@@ -73,7 +74,7 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
 	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil ||
-		answer.ConditionsWithoutComparison == nil {
+		answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
 	var err error
@@ -102,7 +103,17 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
-	if problem := audienceProblem(unsupported, withoutPeriod, withoutComparison); problem != nil {
+	withoutCurrency, err := quotes(answer.ConditionsWithoutCurrency, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	for _, c := range answer.Conditions {
+		// An amount with a currency is a token, so this one has none, whatever the model says.
+		if c.Type == audience.TotalSpend && isNumberIn(c.Amount, brief.Text) {
+			withoutCurrency = append(withoutCurrency, c.Amount)
+		}
+	}
+	if problem := audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
 	}
 
@@ -130,19 +141,17 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 				return result, llm.InvalidAnswer("The answer used a period that is not in the brief.")
 			}
 		case audience.TotalSpend:
-			amount := c.Amount
-			if token := findToken(result.Tokens, c.Amount); token != nil {
-				if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
-					return result, llm.InvalidAnswer("The answer used a value of the offer in the audience.")
-				}
-				used[token.Name] = true
-				amount = token.Value
-			} else if !isNumberIn(amount, brief.Text) {
+			token := findToken(result.Tokens, c.Amount)
+			if token == nil {
 				return result, llm.InvalidAnswer("The answer used an amount that is not in the brief.")
 			}
-			minor, err := masking.ParseLira(amount)
+			if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
+				return result, llm.InvalidAnswer("The answer used a value of the offer in the audience.")
+			}
+			used[token.Name] = true
+			minor, err := masking.ParseLira(token.Value)
 			if err != nil {
-				return result, unsupportedConditions([]string{amount})
+				return result, unsupportedConditions([]string{token.Value})
 			}
 			condition.AmountMinor = &minor
 		}
@@ -162,7 +171,7 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 // audienceProblem is about everything that keeps the audience from being
 // selected. The first kind that applies names the problem, and the message
 // mentions the others, so that the marketer can fix all of them at once.
-func audienceProblem(unsupported, withoutPeriod, withoutComparison []string) *Problem {
+func audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
 	var result *Problem
 	for _, found := range []struct {
 		problem *Problem
@@ -179,6 +188,11 @@ func audienceProblem(unsupported, withoutPeriod, withoutComparison []string) *Pr
 			Message:    `The brief gives a number but does not say how to compare it. Write "at least" or "exactly" before it, whichever you mean.`,
 			Conditions: withoutComparison,
 		}, `"At least" or "exactly" is also missing for: `},
+		{&Problem{
+			Kind:       MissingCurrency,
+			Message:    `The brief gives an amount for the audience without a currency. Write it in Turkish lira, for example "500 TL".`,
+			Conditions: withoutCurrency,
+		}, "The currency is also missing for: "},
 	} {
 		switch {
 		case len(found.problem.Conditions) == 0:

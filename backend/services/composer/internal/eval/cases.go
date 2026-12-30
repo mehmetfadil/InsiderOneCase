@@ -233,6 +233,16 @@ var Cases = []Case{
 		Problem: drafting.MissingComparison, Names: "500 TL",
 	},
 	{
+		Name:    "amount without a currency",
+		Brief:   "Offer 10% off to customers who spent over 900.",
+		Problem: drafting.MissingCurrency, Names: "900",
+	},
+	{
+		Name:    "amount without a currency, in Turkish",
+		Brief:   "900 üstü harcayan müşterilere %10 indirim gönder.",
+		Problem: drafting.MissingCurrency, Names: "900",
+	},
+	{
 		Name:    "cart without a period",
 		Brief:   "Offer 10% off to people in Bursa with something in their cart.",
 		Problem: drafting.MissingPeriod, Names: "cart",
