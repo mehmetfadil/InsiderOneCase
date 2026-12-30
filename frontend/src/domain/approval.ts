@@ -1,5 +1,6 @@
 import type { Campaign, MessageTexts } from '../api/types'
 import { currentDraft, currentSegment, isWorking } from './campaign'
+import { toSingleLine } from './input'
 import { EMAIL_SUBJECT_LIMIT, overLimit, SMS_LIMIT, unknownVariables } from './personalize'
 
 /**
@@ -38,6 +39,10 @@ export function approvalBlockers(
     ['email body', texts.email_body],
   ].filter(([, text]) => text?.trim() === '')
   for (const [name] of empty) blockers.push(`The ${name} is empty.`)
+
+  if (toSingleLine(texts.email_subject) !== texts.email_subject) {
+    blockers.push('The email subject has a line break. Remove it.')
+  }
 
   for (const variable of unknownVariables(texts)) {
     blockers.push(`${variable} is not a known variable. Remove it or correct it.`)

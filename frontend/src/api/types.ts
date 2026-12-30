@@ -149,8 +149,12 @@ export interface RetryInfo {
 export type ProblemKind =
   | 'unsupported_brief'
   | 'unsupported_condition'
+  /** A part of the audience that was not understood. The marketer writes it differently. */
+  | 'not_understood'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
+  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL". Also for a follow-up. */
+  | 'unclear_amount'
   /** A cart or purchase condition without a period. */
   | 'missing_period'
   /** "3 purchases" could mean at least or exactly 3. */
@@ -167,7 +171,7 @@ export interface Problem {
   kind: ProblemKind
   /** One sentence for the marketer. */
   message: string
-  /** The parts of the audience the problem is about, in the words of the brief. Can be empty. */
+  /** The parts of the text the problem is about, in the words of the marketer. Can be empty. */
   conditions: string[]
   can_retry: boolean
 }
@@ -208,8 +212,16 @@ export type ErrorCode =
   | 'stale_version'
   /** Approved campaigns cannot be changed. */
   | 'locked'
-  /** Someone is over a limit, or a text is empty or has an unknown variable. */
+  /**
+   * Someone is over a limit, or a text is empty or has an unknown variable. The saved campaign
+   * can have new counts and checks.
+   */
   | 'approval_blocked'
+  /**
+   * Approving would send more messages on a channel than the campaign showed. The new counts are
+   * saved, `error` names the old and the new ones, and the marketer has to approve again.
+   */
+  | 'audience_grew'
   | 'internal'
   /** Made by the client: no usable answer arrived. */
   | 'unreachable'

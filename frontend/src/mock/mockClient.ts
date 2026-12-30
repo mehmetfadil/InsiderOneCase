@@ -22,8 +22,9 @@ import {
   isWorking,
   lastTurn,
 } from '../domain/campaign'
+import { toSingleLine } from '../domain/input'
 import { campaignTotals } from '../domain/stats'
-import { readAudience } from './audience'
+import { amountProblem, readAudience } from './audience'
 import { deliverOne, emptyStats, newTurn, seedCampaigns } from './seed'
 import { checkContent, readSegment, rewriteMessages, writeMessages } from './writer'
 
@@ -51,6 +52,8 @@ export function createMockClient(): MockClient {
   const watchers = new Set<Watcher>()
   const statsWatchers = new Set<StatsHandlers>()
   const retryTimers = new Map<number, ReturnType<typeof setTimeout>>()
+  /** Campaigns whose audience has already grown, see `grow`. */
+  const grown = new Set<number>()
   let online = true
 
   for (const campaign of seedCampaigns()) {
@@ -143,6 +146,8 @@ export function createMockClient(): MockClient {
     if (turn.status !== 'generating') return
     const brief = currentBrief(campaign)!
     const invalid = /demo: retry/.test(turn.message) && failures < 2
+    const amounts = amountProblem(turn.message)
+    if (amounts) return stop(campaign, turn, amounts)
     if (turn.kind === 'follow_up') {
       const previous = currentDraft(campaign)!.content!
       turn.audience_change_refused =
@@ -252,6 +257,21 @@ export function createMockClient(): MockClient {
     setTimeout(() => think(campaign, turn, failures), THINKING_MS)
   }
 
+  /** Pretends once that more people match than the draft showed. */
+  function grow(campaign: Campaign) {
+    const segment = currentSegment(campaign)
+    if (!segment || !/demo: grow/.test(currentBrief(campaign)!.message) || grown.has(campaign.id)) return
+    grown.add(campaign.id)
+    const { sms, email } = segment.recipients
+    segment.matched += 12
+    segment.recipients = { sms: sms + 12, email: email + 9 }
+    save(campaign)
+    throw new ApiError(
+      'audience_grew',
+      `The audience has grown since you last saw it. SMS: ${sms + 12} messages instead of ${sms}. Email: ${email + 9} messages instead of ${email}. Nothing was sent. Check the new numbers and approve again.`,
+    )
+  }
+
   function startSending(campaign: Campaign, finished = false) {
     const recipients = currentSegment(campaign)!.recipients
     const results = emptyStats(campaign.id)
@@ -342,6 +362,9 @@ export function createMockClient(): MockClient {
 
     saveContent: (id, version, texts) =>
       answer(() => {
+        if (toSingleLine(texts.email_subject) !== texts.email_subject) {
+          throw new ApiError('invalid_request', 'The email subject must be a single line.')
+        }
         const campaign = findEditable(id, version)
         const draft = currentDraft(campaign)
         if (!draft) throw new ApiError('invalid_request', 'There is no draft to change yet.')
@@ -358,6 +381,7 @@ export function createMockClient(): MockClient {
         const texts = currentDraft(campaign)?.content
         const [blocker] = texts ? approvalBlockers(campaign, texts, false) : ['There is no draft.']
         if (blocker) throw new ApiError('approval_blocked', blocker)
+        grow(campaign)
         campaign.status = 'approved'
         campaign.approved_at = new Date().toISOString()
         startSending(campaign)

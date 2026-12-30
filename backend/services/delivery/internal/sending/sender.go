@@ -204,7 +204,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	body, err := json.Marshal(map[string]string{
 		"channel": m.Channel, "recipient": m.Recipient, "subject": m.Subject, "body": m.Body})
 	if err != nil {
-		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage, NotSent: true}
 	}
 	// Waiting for a connection must not delay the request past its slot. A connection
 	// that comes later is kept for the next message.
@@ -219,7 +219,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
 	if err != nil {
-		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage, NotSent: true}
 	}
 	// With an idempotency key, Go would repeat a failed request by itself, outside
 	// of the rate limit and the consent check. Without GetBody it cannot.

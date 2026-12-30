@@ -3,8 +3,10 @@ package consent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -47,11 +49,15 @@ func publish(t *testing.T, ch *amqp.Channel, body []byte) {
 	}
 }
 
-// change builds the event for a version. Odd versions are granted.
+// event has odd versions granted.
+func event(userID, version int64) events.ConsentChanged {
+	granted := version%2 == 1
+	return events.ConsentChanged{UserID: userID, Channel: events.ChannelSMS, Granted: &granted, Version: version}
+}
+
 func change(t *testing.T, userID, version int64) []byte {
 	t.Helper()
-	granted := version%2 == 1
-	body, err := json.Marshal(events.ConsentChanged{UserID: userID, Channel: events.ChannelSMS, Granted: &granted, Version: version})
+	body, err := json.Marshal(event(userID, version))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +86,96 @@ func TestOldAndRepeatedEventsChangeNothing(t *testing.T) {
 	})
 	if n := testenv.Count(t, db, `SELECT count(*) FROM consents WHERE user_id = 1 AND version = 4 AND NOT granted`); n != 1 {
 		t.Error("an old or repeated event changed the consent")
+	}
+}
+
+func TestOnlyTheNewestVersionInABatchCounts(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	email := event(1, 1)
+	email.Channel = events.ChannelEmail
+	for _, batch := range [][]events.ConsentChanged{
+		{event(1, 1), event(1, 4), email, event(1, 4), event(1, 3), event(2, 1)},
+		{event(1, 3), event(1, 2), event(2, 2)}, // too late for user 1
+	} {
+		if err := apply(t.Context(), db, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got string
+	if err := db.QueryRow(t.Context(), `
+		SELECT string_agg(concat_ws(' ', user_id, channel, granted, version), ', ' ORDER BY user_id, channel)
+		FROM consents`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 email t 1, 1 sms f 4, 2 sms f 2"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// PostgreSQL ends a deadlock with an error in one of the replicas.
+func TestParallelBatchesDoNotBlockEachOther(t *testing.T) {
+	const replicas, rounds, users = 4, 25, 500
+	db := testenv.Database(t, migrations.FS)
+	errs := make(chan error, replicas)
+	for range replicas {
+		go func() {
+			for round := range int64(rounds) {
+				var batch []events.ConsentChanged
+				for _, user := range rand.Perm(users) {
+					batch = append(batch, event(int64(user)+1, round+1))
+				}
+				if err := apply(context.Background(), db, batch); err != nil {
+					errs <- fmt.Errorf("round %d: %w", round+1, err)
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range replicas {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestWaitingEventsAreStoredTogether(t *testing.T) {
+	const users = 1000
+	db, rabbitMQURL, ch := setUp(t)
+	if _, err := db.Exec(t.Context(), `
+		CREATE SEQUENCE statements;
+		CREATE FUNCTION count_statement() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN PERFORM nextval('statements'); RETURN NULL; END $$;
+		CREATE TRIGGER count_statement AFTER INSERT ON consents EXECUTE FUNCTION count_statement()`); err != nil {
+		t.Fatal(err)
+	}
+	for user := range int64(users) {
+		publish(t, ch, change(t, user+1, 1))
+	}
+	startConsumer(t, db, rabbitMQURL)
+	testenv.Eventually(t, "all events applied", func() bool {
+		return testenv.Count(t, db, `SELECT count(*) FROM consents`) == users
+	})
+	if n := testenv.Count(t, db, `SELECT last_value FROM statements`); n > users/10 {
+		t.Errorf("%d statements for %d events", n, users)
+	}
+}
+
+func TestSingleEventDoesNotWaitForMore(t *testing.T) {
+	db, rabbitMQURL, ch := setUp(t)
+	startConsumer(t, db, rabbitMQURL)
+	stored := func(version int64) {
+		t.Helper()
+		publish(t, ch, change(t, 1, version))
+		testenv.Eventually(t, "event applied", func() bool {
+			return testenv.Count(t, db, `SELECT count(*) FROM consents WHERE version = $1`, version) == 1
+		})
+	}
+	stored(1) // the consumer is connected from here on
+	start := time.Now()
+	stored(2)
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("a single event took %s", took)
 	}
 }
 
@@ -116,21 +212,24 @@ func TestParallelConsumersKeepTheNewestVersion(t *testing.T) {
 
 func TestMalformedMessageGoesToTheDeadLetterQueue(t *testing.T) {
 	db, rabbitMQURL, ch := setUp(t)
-	startConsumer(t, db, rabbitMQURL)
-	publish(t, ch, []byte(`not json`))
-	publish(t, ch, []byte(`{"user_id":1,"channel":"sms","version":9}`))
+	// All are waiting when the consumer starts, so they are in one batch.
 	publish(t, ch, change(t, 1, 1))
+	publish(t, ch, []byte(`not json`))
+	publish(t, ch, change(t, 2, 1))
+	publish(t, ch, []byte(`{"user_id":1,"channel":"sms","version":9}`))
+	broker := startConsumer(t, db, rabbitMQURL)
 
-	testenv.Eventually(t, "valid event applied after the malformed ones", func() bool {
-		return testenv.Count(t, db, `SELECT count(*) FROM consents WHERE version = 1`) == 1
+	testenv.Eventually(t, "valid events applied", func() bool {
+		return testenv.Count(t, db, `SELECT count(*) FROM consents WHERE version = 1`) == 2
 	})
 	testenv.Eventually(t, "malformed messages kept", func() bool { return queued(t, ch, Queue.Dead()) == 2 })
+	broker.Close() // gives back what was not acknowledged
 	if n := queued(t, ch, Queue.Name); n != 0 {
 		t.Errorf("%d messages still in the queue", n)
 	}
 }
 
-func TestEventIsNotLostWhenTheDatabaseFails(t *testing.T) {
+func TestEventsAreNotLostWhenTheDatabaseFails(t *testing.T) {
 	db, rabbitMQURL, ch := setUp(t)
 	execute := func(sql string) {
 		t.Helper()
@@ -144,15 +243,18 @@ func TestEventIsNotLostWhenTheDatabaseFails(t *testing.T) {
 		CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN PERFORM nextval('attempts'); RAISE EXCEPTION 'failure'; END $$;
 		CREATE TRIGGER fail BEFORE INSERT ON consents EXECUTE FUNCTION fail()`)
+	const users = 3
+	for user := range int64(users) {
+		publish(t, ch, change(t, user+1, 1))
+	}
 	startConsumer(t, db, rabbitMQURL)
-	publish(t, ch, change(t, 1, 1))
 	testenv.Eventually(t, "second attempt", func() bool {
 		return testenv.Count(t, db, `SELECT last_value FROM attempts`) >= 2
 	})
 
 	execute(`DROP TRIGGER fail ON consents`)
-	testenv.Eventually(t, "event applied", func() bool {
-		return testenv.Count(t, db, `SELECT count(*) FROM consents`) == 1
+	testenv.Eventually(t, "events applied", func() bool {
+		return testenv.Count(t, db, `SELECT count(*) FROM consents`) == users
 	})
 	if n := queued(t, ch, Queue.Dead()); n != 0 {
 		t.Errorf("%d valid messages in the dead letter queue", n)

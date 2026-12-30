@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 
 import type { Comparison, Condition } from '../api/types'
-import { conditionLabels, reasonLabel } from './labels'
+import { conditionLabels, problemPrefix, PROBLEM_TITLES, reasonLabel } from './labels'
 
 const count = (comparison: Comparison, value: number): Condition => ({
   type: 'purchase_count',
@@ -21,6 +21,12 @@ it('names every comparison', () => {
   expect(conditionLabels([spend('at_least', 1500)])).toEqual(['Spent at least 1,500 TL in total'])
 })
 
+it('says in plain words whether someone ever bought anything', () => {
+  expect(conditionLabels([count('exactly', 0)])).toEqual(['Never bought anything'])
+  expect(conditionLabels([count('at_least', 1)])).toEqual(['Bought something before'])
+  expect(conditionLabels([count('at_least', 2)])).toEqual(['Made at least 2 purchases'])
+})
+
 it.each([
   [count('less_than', 3), `Made fewer than 3 purchases, ${NEVER_BOUGHT}`],
   [count('at_most', 3), `Made at most 3 purchases, ${NEVER_BOUGHT}`],
@@ -38,6 +44,17 @@ it.each<Condition>([
   spend('more_than', 0),
 ])('does not say so if another condition requires a purchase', (other) => {
   expect(conditionLabels([count('at_most', 3), other])[0]).toBe('Made at most 3 purchases')
+})
+
+it('does not call an unclear amount unsupported', () => {
+  expect(PROBLEM_TITLES.unclear_amount).toBe('An amount is not clear')
+  expect(problemPrefix('unclear_amount')).toBe('You wrote')
+  expect(problemPrefix('unsupported_currency')).toBe('Not supported')
+})
+
+it('asks about words that were not understood without calling them unsupported', () => {
+  expect(PROBLEM_TITLES.not_understood).toBe('Part of the brief was not understood')
+  expect(problemPrefix('not_understood')).toBe('You wrote')
 })
 
 it('has a text for every reason of the delivery service', () => {

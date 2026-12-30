@@ -93,6 +93,22 @@ it('approves the saved version once, even on a double click', async () => {
   expect(store.campaign?.status).toBe('approved')
 })
 
+it('shows the new numbers and approves only again after the audience grew', async () => {
+  const store = await openStore()
+  const grown = turn()
+  grown.segment!.recipients = { sms: 9, email: 8 }
+  fake.approve.mockRejectedValueOnce(new ApiError('audience_grew', 'SMS: 9 instead of 6.'))
+  fake.getCampaign.mockResolvedValue(campaign({ version: 4, turns: [grown] }))
+  expect(await store.approve()).toBe(false)
+  expect(store.actionError).toBe('SMS: 9 instead of 6.')
+  expect(store.campaign?.turns[0]?.segment?.recipients.sms).toBe(9)
+  expect(fake.approve).toHaveBeenCalledOnce()
+
+  expect(await store.approve()).toBe(true)
+  expect(fake.approve).toHaveBeenLastCalledWith(7, 4)
+  expect(store.actionError).toBeNull()
+})
+
 it('drops edits when a newer draft replaces the one they belong to', async () => {
   const store = await openStore()
   store.edit('sms', 'mine')

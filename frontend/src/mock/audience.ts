@@ -8,32 +8,61 @@ export type Audience =
   | { conditions: null; problem: Problem }
 
 const FOREIGN_AMOUNT = /[$€£]\s?\d+|\d+\s?(?:[$€£]|usd|eur|dollars?|euros?|dolar)/gi
-const PERIOD = /(?:last|past|son)\s+(\d+)\s*(?:gün|day)/i
+/** "1234 500 TL" or "iki bin 500 TL", but not "2 500 TL" or "2 bin 500 TL". */
+const UNCLEAR_AMOUNT = /(?:\d{4,}|(?<!\d\s?)\bbin)\s\d+\s?(?:tl|lira)/gi
+/** Also without "last" or "son", but not a period of the offer. */
+const PERIOD = /(?<!valid (?:for )?)\b(\d+)\s*(?:gün|days?)(?!\S*\s+(?:geçerli|iade|önce|ago))/i
+/** One example of words that the demo does not understand. */
+const NOT_UNDERSTOOD = /\bloyal\b|\bsadık\b/gi
 const CART = /(?:something|items) in (?:the|their) cart|full cart|\bcart\b|sepet\p{L}*/iu
 const NEVER_PURCHASED = /never bought(?: anything)?|hiç alışveriş yapmayan/i
 const PURCHASED_BEFORE = /\bbought before\b|daha önce alışveriş yapan/i
 const NOT_PURCHASED =
-  /alışveriş yapmayan|satın almayan|(?:not|never) bought(?: anything)?|no purchase|without buying/i
+  /alışveriş yapmayan|(?:satın )?alma(?:yan|mış|dı)|(?:not|never|didn'?t) (?:bought|buy)(?: anything)?|no purchase|without buying/i
 const PURCHASED = /\bbought(?: something)?\b|satın alan/i
 const PURCHASE_COUNT =
   /(\d+)(?:'\S+ (?:fazla|az))?(?: or (?:more|fewer))? (?:purchases?|orders?|alışveriş|sipariş)/i
 const SPEND = /spen[dt]\s+(?:[a-z]+\s+){0,2}(\d+)(?:\s*(tl|lira))?/i
 const SPEND_TR = /(\d+)(?:\s*(tl|lira))?(?:'\S+)?(?:\s+\S+)?\s+harca/i
 
-export function readAudience(brief: string): Audience {
-  const foreign = brief.match(FOREIGN_AMOUNT)
+/** For a brief and for a follow-up. */
+export function amountProblem(text: string): Problem | null {
+  const foreign = text.match(FOREIGN_AMOUNT)
   if (foreign) {
-    return stop(
+    return problem(
       'unsupported_currency',
       'Only Turkish lira is supported. Give every amount in lira.',
       foreign,
     )
   }
+  const unclear = text.match(UNCLEAR_AMOUNT)
+  if (unclear) {
+    return problem(
+      'unclear_amount',
+      'It is not clear how much an amount is, for example because another number is next to it. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.',
+      unclear,
+    )
+  }
+  return null
+}
+
+export function readAudience(brief: string): Audience {
+  const amounts = amountProblem(brief)
+  if (amounts) return { conditions: null, problem: amounts }
   if (/shoes|ayakkab/i.test(brief)) {
     return stop(
       'unsupported_condition',
       'The audience was not selected, because it needs something the system cannot check.',
       ['people who like red shoes'],
+    )
+  }
+
+  const notUnderstood = brief.match(NOT_UNDERSTOOD)
+  if (notUnderstood) {
+    return stop(
+      'not_understood',
+      'No audience was selected, because a part of the brief was not understood. Write that part in other words, or remove it.',
+      notUnderstood,
     )
   }
 
@@ -65,7 +94,7 @@ export function readAudience(brief: string): Audience {
   if (withoutPeriod.length > 0) {
     return stop(
       'missing_period',
-      'The brief does not give an exact period. Write one, for example "in the last 30 days".',
+      'The brief does not give an exact period for the audience. Write one next to it, for example "in the last 30 days".',
       withoutPeriod,
     )
   }
@@ -128,5 +157,9 @@ function comparisonOf(brief: string, match: RegExpExecArray): Comparison | undef
 }
 
 function stop(kind: Problem['kind'], message: string, conditions: string[]): Audience {
-  return { conditions: null, problem: { kind, message, conditions, can_retry: false } }
+  return { conditions: null, problem: problem(kind, message, conditions) }
+}
+
+function problem(kind: Problem['kind'], message: string, conditions: string[]): Problem {
+  return { kind, message, conditions, can_retry: false }
 }

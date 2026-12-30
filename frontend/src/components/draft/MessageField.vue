@@ -11,6 +11,8 @@ const props = defineProps<{
   editable: boolean
   /** Text is still arriving. */
   writing: boolean
+  /** Takes no line breaks. */
+  singleLine?: boolean
   /** The most characters allowed after personalization. */
   limit?: number
   check?: LengthCheck
@@ -39,6 +41,7 @@ const tooLong = computed(() =>
       <GrowingTextarea
         :id="id"
         v-model="text"
+        :single-line="singleLine"
         :aria-describedby="limit ? `${id}-count` : undefined"
         :aria-invalid="tooLong.length > 0"
       />

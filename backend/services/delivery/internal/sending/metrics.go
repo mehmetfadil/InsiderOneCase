@@ -42,6 +42,9 @@ func newCounters() *counters {
 }
 
 func (c *counters) count(m message, r result) {
+	if r.NotSent {
+		return
+	}
 	outcome := outcomeTemporaryError
 	switch {
 	case r.Status == events.StatusSent:

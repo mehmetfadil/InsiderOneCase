@@ -63,6 +63,8 @@ function conditionLabel(condition: Condition): string {
     case 'not_purchased':
       return `Bought nothing in the last ${plural(condition.days, 'day', 'days')}`
     case 'purchase_count':
+      if (condition.comparison === 'exactly' && condition.count === 0) return 'Never bought anything'
+      if (condition.comparison === 'at_least' && condition.count === 1) return 'Bought something before'
       return `Made ${
         condition.comparison === 'less_than' ? 'fewer than' : COMPARISONS[condition.comparison]
       } ${plural(condition.count, 'purchase', 'purchases')}`
@@ -82,7 +84,9 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   unsupported_brief: 'This is not a campaign brief',
   unsupported_condition: 'This audience cannot be selected',
+  not_understood: 'Part of the brief was not understood',
   unsupported_currency: 'An amount is in another currency',
+  unclear_amount: 'An amount is not clear',
   missing_audience: 'Who should get this campaign?',
   missing_period: 'A period is missing',
   missing_comparison: 'At least or exactly?',
@@ -91,6 +95,11 @@ export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   invalid_answer: 'No usable answer after several tries',
   api_unavailable: 'The AI service cannot be reached',
   api_rejected: 'The AI service rejected the request',
+}
+
+/** Introduces the words of the marketer that a problem is about, in a brief or a follow-up. */
+export function problemPrefix(kind: ProblemKind): string {
+  return kind.startsWith('unsupported_') ? 'Not supported' : 'You wrote'
 }
 
 const REASONS: Record<string, string> = {

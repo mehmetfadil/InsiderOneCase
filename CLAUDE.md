@@ -6,15 +6,16 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, sending from `delivery` to the mock provider, live statistics in `tracking`, metrics and the frontend exist. `composer` has no campaign API yet, so the page shows a connection error and sending cannot be started from the app; the demo mode of the frontend shows everything with made-up data. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+The whole flow exists end to end, in the web interface and over the API: briefs, audiences, texts, follow-ups and retries in `composer`, approval, sending from `delivery` to the mock provider, live statistics in `tracking`, consent changes, the `Host` and origin check, and metrics. The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API. The sections below are requirements; the README describes what is implemented and its limitations. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
 - Start: `docker compose up` (add `--build` after a code change); runs migrations and seed
-- Frontend: http://127.0.0.1:8080
-- Frontend demo without a backend, needs Node.js: `npm ci` and `npm run demo` in `frontend/`
+- Interface: http://127.0.0.1:8080
+- Demo of the interface without a backend, needs Node.js: `npm ci` and `npm run demo` in `frontend/`
 - Scale: `docker compose up -d --scale delivery=4`
 - Test: `make test`, frontend and backend (never two runs at once on one machine)
+- Eval against the real Claude API, costs money and needs `ANTHROPIC_API_KEY`: `docker compose run --rm --build --no-deps composer eval`. Never run it without the user's approval.
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
 - Metrics of one `delivery` replica: `docker compose exec --index 1 delivery /delivery healthcheck /metrics`
@@ -23,12 +24,17 @@ Service skeletons, health endpoints, the Docker infrastructure, the migrations, 
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-    - `composer/internal/`: `audience`, `seed`
+    - `composer/internal/`: `audience`, `seed`, and for drafts:
+      - `masking`: values to tokens and back
+      - `llm`: Claude client and mock LLM
+      - `drafting`: prompts, schemas and validation of answers
+      - `campaign`: storage, background worker, approval, live updates and API
+      - `eval`: sample briefs with expected results
     - `delivery/internal/`: `consent`, `sending`
     - `tracking/internal/`: `stats`
     - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
     - `composer/migrations/`, `delivery/migrations/`, `tracking/migrations/`: SQL migrations
-  - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
+  - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `localonly` (`Host` and origin check), `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
 - `frontend/`: Vue app, with its `Dockerfile` and nginx configuration
   - `src/api/`: contract with the backend, HTTP client and event streams
   - `src/domain/`: rules and labels, without Vue
@@ -56,8 +62,8 @@ Service skeletons, health endpoints, the Docker infrastructure, the migrations, 
 - The mock provider is outside the chain and is treated as an external system.
 - Services never call each other directly. They communicate only through asynchronous RabbitMQ events.
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
-- There is no login: `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port (one shared check), and reject state-changing requests from another origin. Both checks must exist before the approval endpoint is added; the existing consent endpoint needs them too.
-- Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ. An event may arrive more than once or out of order, and every consumer must handle both. `tracking` accepts a message status only if its version number is newer than the one it has.
+- There is no login: `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port (one shared check), and reject state-changing requests from another origin. Both checks cover everything under `/api`.
+- Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ and delete it once RabbitMQ has confirmed it, never before. An event may arrive more than once or out of order, and every consumer must handle both. `tracking` accepts a message status only if its version number is newer than the one it has.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
 - One PostgreSQL container, three databases, three users: each service owns one and cannot connect to the others (revoke the default `PUBLIC` `CONNECT` grant).
@@ -83,17 +89,23 @@ AI:
 - A failed call is retried or shown at once depending on its cause (`DECISIONS.md` 14). A refusal gets no "try again" button. Never fall back silently to the mock LLM while a key is set.
 - Never show a rejected answer's text: show only the reason and that it is being retried, and remove a partly streamed draft.
 - The backend is a bridge: show a valid answer without cutting, summarizing or changing it (only fill in masked values), and always show what Claude reports (unsupported condition, ignored part of the brief, refusal).
+- A brief and a follow-up message have at most 4,000 characters each; a longer one is refused before anything is saved.
 - Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
-- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira.
+- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. "Over 500 TL" excludes exactly 500 and "at least 500 TL" includes it, likewise for "under" and "at most" and for the number of purchases. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira. Report an unsupported condition at once, even if a required token is then missing.
+- A cart or purchase condition without an exact period ("last month" is not one) stops with its own problem, which tells the marketer to add one. Claude never fills in anything the brief does not say, and quotes the period from the brief; the backend rejects a quote that is not there. "Never bought anything" is 0 purchases and "bought before" at least 1, over all time; they need no period.
+- A plain "30 gün" or "30 days" that belongs to the audience means the last 30 days, wherever it stands. A period of the offer ("3 gün geçerli", "valid for 30 days") is never the audience's; if it can be either, stop and ask.
+- Nothing about the audience is dropped silently. What was not understood stops the brief with its own problem, which names the words. The mock LLM accounts for every word of the audience, and the backend rejects an answer that has no condition for a cart, a purchase or not buying that the brief clearly mentions.
+- A number of purchases or a total without a comparison ("3 purchases") also stops with its own problem, which asks for "at least" or "exactly", and so does an audience amount without a currency ("over 900"), which asks for the amount in TL. Several such problems in one brief are reported together.
+- The backend finds an amount in another currency before the Claude call, and Claude is not called. This is a problem of its own kind, with the message that only Turkish lira is supported.
 - A follow-up message changes only the texts, never the audience, and is masked like the brief. If it fails or is cancelled, the previous draft stays valid. If a changed brief fails, older drafts cannot be approved.
 - "Everyone" needs a brief that clearly says so and Claude reporting it explicitly; reject an empty rule without that report. Before approval the marketer sees "everyone" and the number of people. A brief without an audience is not retried: ask the marketer for one.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
 Masking:
-- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
+- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik), card and bank account (IBAN) numbers with numbered tokens such as `{{discount_1}}`, including amounts in audience conditions. Token names are in English. Do not mask days, dates, cities or counts.
 - The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
-- Claude marks every token in the segment answer as "audience", "offer" or "ignored" (in an ignored part of the brief; national ID and card numbers always); reject an answer with an unmarked token. Each occurrence in the brief gets its own token. Every token in the segment rule is marked audience, and every audience token is used in the rule. Audience and ignored tokens (not their values) must not appear in the messages.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored" (in an ignored part of the brief; national ID, card and bank account numbers always); reject an answer with an unmarked token. Each occurrence in the brief gets its own token. Every token in the segment rule is marked audience, and every audience token is used in the rule. Audience and ignored tokens (not their values) must not appear in the messages.
 - Required tokens: offer discounts, coupons and prices in both SMS and email; offer links, phone numbers and email addresses in the email body (the subject may repeat one but does not replace it), optional in the SMS.
 - Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
 - Approval is blocked while a text contains an unknown `{{...}}`.
@@ -101,11 +113,12 @@ Masking:
 - A marketer's edit that makes a value differ from the brief is allowed with a warning.
 
 Content:
-- SMS is at most 160 characters and an email subject at most 80.
+- SMS is at most 160 characters and an email subject at most 80, without a line break.
 - Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
 - Personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in a brief. Before a Claude call, remove the braces from any other typed `{{...}}`; the stored brief stays unchanged. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
+- Approval counts the audience again. If a channel would get more messages than the marketer was shown, refuse once, save and show the new numbers next to the old ones, and have the marketer approve again.
 - Approval locks the audience and texts: no editing or regeneration afterwards.
 
 Sending:

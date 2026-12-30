@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"strconv"
 	"time"
 
@@ -30,9 +31,26 @@ func Add(ctx context.Context, tx pgx.Tx, routingKey string, event any) error {
 	return err
 }
 
-// Publisher publishes saved events to exchange at least once. Several can run in
-// parallel, so the order of events is not guaranteed.
-func Publisher(db *pgxpool.Pool, exchange string) rabbitmq.Worker {
+// AddAll saves many events in tx. They are published after tx commits.
+func AddAll[T any](ctx context.Context, tx pgx.Tx, routingKey string, all iter.Seq[T]) (int64, error) {
+	next, stop := iter.Pull(all)
+	defer stop()
+	return tx.CopyFrom(ctx, pgx.Identifier{"outbox"}, []string{"routing_key", "payload"},
+		pgx.CopyFromFunc(func() ([]any, error) {
+			event, ok := next()
+			if !ok {
+				return nil, nil
+			}
+			return []any{routingKey, event}, nil
+		}))
+}
+
+// Publisher publishes the saved events with routingKey to exchange at least
+// once and deletes those that the broker confirmed. Several can run in parallel,
+// so the order of events is not guaranteed.
+// Every routing key needs its own publisher, so events of one kind never wait
+// for those of another.
+func Publisher(db *pgxpool.Pool, exchange, routingKey string) rabbitmq.Worker {
 	return func(ctx context.Context, ch *amqp.Channel) error {
 		if err := events.DeclareExchange(ch, exchange); err != nil {
 			return err
@@ -43,7 +61,7 @@ func Publisher(db *pgxpool.Pool, exchange string) rabbitmq.Worker {
 		returned := ch.NotifyReturn(make(chan amqp.Return, batchSize))
 		closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 		for {
-			published, err := publishBatch(ctx, db, ch, exchange, returned)
+			published, err := publishBatch(ctx, db, ch, exchange, routingKey, returned)
 			if err != nil {
 				return err
 			}
@@ -64,38 +82,40 @@ func Publisher(db *pgxpool.Pool, exchange string) rabbitmq.Worker {
 // Backlog counts the saved events that are not published yet.
 func Backlog(db *pgxpool.Pool) metrics.Metric {
 	return metrics.NewQuery(db, "outbox_backlog", "Saved events that are not published yet, the same number in every replica.",
-		`SELECT count(*) FROM outbox WHERE published_at IS NULL`)
+		`SELECT count(*) FROM outbox`)
 }
 
 type savedEvent struct {
-	ID         int64
-	RoutingKey string
-	Payload    []byte
+	ID      int64
+	Payload []byte
 }
 
-// publishBatch marks the events that the broker confirmed. The row locks stay
+// publishBatch deletes the events that the broker confirmed. The row locks stay
 // until then, so another instance does not publish the same events meanwhile.
-func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, exchange string, returned <-chan amqp.Return) (int, error) {
+// After a crash before the commit they are still there and are published again.
+func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, exchange, routingKey string, returned <-chan amqp.Return) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
 	defer cancel()
 
 	var total, published int
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// Planned again for every batch: a plan kept from when the table was empty
+		// would read all of a big campaign each time.
 		rows, _ := tx.Query(ctx, `
-			SELECT id, routing_key, payload FROM outbox
-			WHERE published_at IS NULL
-			ORDER BY id LIMIT $1
-			FOR UPDATE SKIP LOCKED`, batchSize)
+			SELECT id, payload FROM outbox
+			WHERE routing_key = $1
+			ORDER BY id LIMIT $2
+			FOR UPDATE SKIP LOCKED`, pgx.QueryExecModeCacheDescribe, routingKey, batchSize)
 		batch, err := pgx.CollectRows(rows, pgx.RowToStructByPos[savedEvent])
 		if err != nil || len(batch) == 0 {
 			return err
 		}
-		ids, err := publish(ctx, ch, exchange, batch, returned)
+		ids, err := publish(ctx, ch, exchange, routingKey, batch, returned)
 		if err != nil {
 			return err
 		}
 		total, published = len(batch), len(ids)
-		_, err = tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = ANY($1)`, ids)
+		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE id = ANY($1)`, pgx.QueryExecModeCacheDescribe, ids)
 		return err
 	})
 	if err == nil && published < total {
@@ -105,13 +125,13 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, excha
 }
 
 // publish returns the IDs of the events that reached a queue.
-func publish(ctx context.Context, ch *amqp.Channel, exchange string, batch []savedEvent, returned <-chan amqp.Return) ([]int64, error) {
+func publish(ctx context.Context, ch *amqp.Channel, exchange, routingKey string, batch []savedEvent, returned <-chan amqp.Return) ([]int64, error) {
 	confirmations := make([]*amqp.DeferredConfirmation, len(batch))
 	for i, event := range batch {
 		var err error
 		// Mandatory: without it the broker confirms, and drops, an event that no
 		// queue is bound for, for example before the consumer has started once.
-		confirmations[i], err = ch.PublishWithDeferredConfirm(exchange, event.RoutingKey, true, false, amqp.Publishing{
+		confirmations[i], err = ch.PublishWithDeferredConfirm(exchange, routingKey, true, false, amqp.Publishing{
 			ContentType:  "application/json",
 			DeliveryMode: amqp.Persistent,
 			MessageId:    strconv.FormatInt(event.ID, 10),

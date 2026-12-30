@@ -3,7 +3,13 @@ import { computed, ref } from 'vue'
 
 import { ApiError, type Connection, type Unsubscribe } from '../api/client'
 import { api } from '../api/instance'
-import type { Campaign, CampaignSummary, MessageTexts, TextField } from '../api/types'
+import type {
+  Campaign,
+  CampaignSummary,
+  ErrorCode,
+  MessageTexts,
+  TextField,
+} from '../api/types'
 import { approvalBlockers } from '../domain/approval'
 import {
   applyDelta,
@@ -18,6 +24,9 @@ import {
 } from '../domain/campaign'
 
 const SAVE_DELAY_MS = 600
+
+/** After these errors the backend has a newer campaign than the one on screen. */
+const CHANGED: ErrorCode[] = ['stale_version', 'locked', 'approval_blocked', 'audience_grew']
 
 /** The campaign list, the open campaign and the marketer's unsaved edits. */
 export const useCampaignStore = defineStore('campaigns', () => {
@@ -125,7 +134,7 @@ export const useCampaignStore = defineStore('campaigns', () => {
         code === 'stale_version'
           ? 'This campaign changed somewhere else. Check the latest version and try again.'
           : message
-      if (id !== null && (code === 'stale_version' || code === 'locked')) await load(id)
+      if (id !== null && CHANGED.includes(code)) await load(id)
       return false
     } finally {
       busy.value = false

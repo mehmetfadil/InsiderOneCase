@@ -117,7 +117,7 @@ func TestStatisticsCatchUpAfterTrackingWasDown(t *testing.T) {
 	const messages = 250
 	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
 	deliveryDB := testenv.Database(t, delivery.FS)
-	connect(t, rabbitMQURL).Go("publisher", outbox.Publisher(deliveryDB, events.DeliveryExchange))
+	connect(t, rabbitMQURL).Go("publisher", outbox.Publisher(deliveryDB, events.DeliveryExchange, events.MessageStatusKey))
 	err := pgx.BeginFunc(context.Background(), deliveryDB, func(tx pgx.Tx) error {
 		for id := range int64(messages) {
 			if err := outbox.Add(context.Background(), tx, events.MessageStatusKey, status(id+1, 1, events.StatusSent, "")); err != nil {

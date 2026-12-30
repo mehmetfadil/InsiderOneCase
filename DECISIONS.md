@@ -1,6 +1,6 @@
 # Decisions
 
-These are design decisions, written before the implementation. The README will state what is actually implemented.
+These are the design decisions. The README states what is implemented and its limitations.
 
 ## 1. Three Go services in a one-way event chain
 
@@ -74,11 +74,14 @@ These are design decisions, written before the implementation. The README will s
 
 The consents of seeded users reach `delivery` through the same consent queue. A person without a record gets no message: `delivery` checks 3 times, 5 seconds apart, and if there is still no record the message is recorded as skipped.
 
+`delivery` stores consent events in batches of up to 500, one statement and one commit each. A batch that is not full waits at most 50 ms for more events, so a single change is not held up. If a batch has several versions of the same consent, only the newest is stored.
+
 **Why:** A withdrawal after approval must be respected, and `delivery` cannot call `composer`.
 
 **Alternatives:**
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
+- Store each consent event on its own. Rejected after measuring the very first start: the 6,000 seeded consents were complete about 18 s after `composer` started, and a campaign approved at once skipped 100 to 117 of 400 messages for a missing record. With batches it is about 4 s, and none were skipped (3 runs each).
 
 **Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. The check runs just before the send slot, normally 10 to 20 ms and at most about 2 s before the request, so a withdrawal in that gap comes too late, and a message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. These cases are listed in the README limitations.
 
@@ -99,8 +102,13 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 ## 9. "Last 30 days" in the sample brief
 
 **Decision:** It covers both conditions: added to cart in the last 30 days, and no purchase in the last 30 days.
+- "Never", "hiç", "hiçbir şey almayan" and "nothing at all" always mean 0 purchases ever, also next to a period for another action: "added to cart in the last 30 days but never bought anything" and "son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar" are a cart condition of 30 days and 0 purchases ever.
+- A period that belongs to the purchase itself stays its period: "has not bought anything in the last 30 days" and "son 30 günde hiç alışveriş yapmayanlar" mean no purchase in the last 30 days, and so do "never ordered within 30 days" and "30 gündür hiç alışveriş yapmayanlar". If that period is vague ("the last couple of months"), the marketer is asked for an exact one.
+- The period may stand anywhere, also at the end: "sepete ürün ekleyip almayanlara son 30 gün için" means the same as the sample brief. "Almayanlar" and its everyday forms ("almamış", "almadı", "didn't buy") next to the cart mean no purchase. "Sepetini terk eden", "sepette bırakan" and "abandoned their cart" mean added to cart and not purchased.
+- A plain "30 gün", "30 gün içinde" or "30 days" that belongs to the audience means the last 30 days. A period that belongs to the offer ("3 gün geçerli", "valid for 30 days", "30 gün iade") is never the period of the audience. If it can be either ("almayanlara 30 gün %20 indirim"), the brief stops and asks for the period. The backend tells them apart by the words next to the period and also checks the answer of Claude.
+- The backend looks for these phrases itself. It rejects an answer that gives "never bought" the period of another action.
 
-**Why:** The sentence can be read more than one way, so one reading is fixed.
+**Why:** The sentence can be read more than one way, so one reading is fixed. "Never" says more than the period next to it (decision of the project owner).
 
 **Alternative:** Apply the period to only one of the two conditions.
 
@@ -108,13 +116,13 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 ## 10. What the marketer can edit; no login
 
-**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. Consent is still checked right before each send. There is no login. `composer` and `tracking` will accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and will reject state-changing requests from another origin. Both checks come before the approval endpoint, and the existing consent endpoint needs them too.
+**Decision:** The marketer can edit the messages. The segment is shown but not edited; to change it, they change the brief and regenerate. Regeneration replaces manual message edits only after the marketer confirms a warning. Approval locks the audience and texts: no editing or regeneration afterwards. The approval checks everything again with the current data, in one database snapshot, and saves the counts per channel and all messages in the same transaction. If a channel would get more messages than the marketer was shown, the approval is refused once: the new counts are saved, the marketer sees the old and the new number, and has to approve again. The same number or fewer goes on without asking. Consent is still checked right before each send. There is no login. `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port, through one shared check, and reject state-changing requests from another origin. The check covers everything under `/api`, including the consent endpoint and the event streams. `/health` and `/metrics` stay outside it, because containers reach them by service name.
 
-**Why:** It keeps the work on the core flow. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
+**Why:** It keeps the work on the core flow. The marketer must not send more messages than they agreed to; sending fewer does no harm. With no login, a malicious website could otherwise reach the app through the marketer's browser. The `Host` check stops DNS rebinding but not an ordinary cross-site request, which carries a valid `Host`; the origin check covers that.
 
 **Alternatives:** An editable segment rule; user accounts.
 
-**Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This will be listed in the README limitations.
+**Trade-off:** Even a small segment change needs a regeneration. Without login, anyone who can reach the app can use it. This is listed in the README limitations.
 
 ## 11. Frontend stack and interface
 
@@ -140,9 +148,17 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Decision:** An event is written to the database in the same transaction as the data and then published to RabbitMQ. This is used in `composer` and for `delivery -> tracking`.
 
-**Why:** A crash between saving the data and publishing does not lose the event.
+The row is deleted once RabbitMQ has confirmed the event, never before. The deletion is in the transaction that locks the row, so a crash before it ends keeps the row, and the event is published again. An event that no queue accepted stays too.
 
-**Alternative:** Publish directly after saving. Rejected: a crash between the two steps would lose the event.
+The publisher has its queries planned again for every batch. The outbox is normally empty, and a plan that PostgreSQL kept from then would read the whole table for each batch of a big campaign.
+
+In `composer`, consent changes and approved messages have separate publishers. With one publisher in the order of saving, a withdrawn consent would wait until all messages of a big campaign are published (28 s for about 198,000 messages).
+
+**Why:** A crash between saving the data and publishing does not lose the event. A published event is not needed any more, and the events of `composer` have names, phone numbers and email addresses.
+
+**Alternatives:**
+- Publish directly after saving. Rejected: a crash between the two steps would lose the event.
+- Mark the row as published and keep it. Rejected: the table grows with every message and keeps personal data.
 
 **Trade-off:** An extra table and a small publishing process. An event may be published more than once or arrive out of order. In `delivery`, the unique constraint handles repeated campaign messages and the version number handles repeated or late consent events. In `tracking`, each message status carries a version number and only a newer one is accepted, so a repeated or late event changes nothing.
 
@@ -166,7 +182,11 @@ An answer cut off by the token limit counts as invalid. A call that fails while 
 - A refusal, an invalid key and any other request the API rejects as wrong (bad request, unknown model) show an error at once, without retry. A refusal is therefore not retried as an invalid answer, and has no "try again" button: the marketer changes the brief.
 - A timeout, an unreachable API, a 429, an overload or a server error follows the same schedule of 5 retries and then shows an error. If the API sends a longer `Retry-After`, that wait is used.
 
-The app never switches silently to the mock LLM.
+The audience and the texts are separate calls, and each has its own 5 retries. An audience that was already found is kept.
+
+The state of a draft is in PostgreSQL. A worker takes it with a lease and renews the lease during the call, so several `composer` replicas never work on the same draft, and only the holder of the lease can save an answer. A cancelled draft has no lease, so a late answer is ignored. A crash counts as a failed attempt; a normal shutdown does not.
+
+The app never switches silently to the mock LLM. The mock is used only when no key is set. It goes through the same masking, checks and streaming.
 
 The text of a rejected answer is not shown. The marketer sees only the reason and that it is being retried. If part of a streamed draft is already visible, the draft is removed and the reason is shown.
 
@@ -178,15 +198,20 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 15. Masking values before they reach Claude
 
-**Decision:** Before the call, the backend replaces values with numbered tokens such as `{{indirim_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
-- Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
+**Decision:** Before the call, the backend replaces values with numbered tokens such as `{{discount_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
+- Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik), card and bank account (IBAN) numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
+- Values are searched in a copy of the text with plain spaces, dashes, quotes and digits and without invisible characters, so that a no-break space or a full-width digit does not hide a value. The stored value is the original spelling.
+- An amount with another number or a multiplier directly next to it ("1234 500 TL", "iki bin 500 TL") may be only a part of what was meant, and "1.500.50 TL", "0,500 TL" and "1,250 milyon TL" can be read in two ways. Such an amount stops the brief before the call with its own problem, because Claude sees only a token and could not notice. A number that clearly belongs to something else does not stop it, as in "500 TL 3 gün geçerli" or "500 TL 14 Şubat'a kadar".
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
+- Token names are in English (`discount`, `amount`, `coupon` and so on), whatever the language of the brief. The marketer never sees them.
 - Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. The supported personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in the brief. Before the call, the backend removes the braces from any other typed `{{...}}`, so it is plain text and cannot be mistaken for a token; the stored brief stays unchanged.
-- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID and card numbers always are; otherwise a link in an injected sentence could become required in every email.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID, card and bank account numbers always are; otherwise a link in an injected sentence could become required in every email. Any other token may be "ignored" only if Claude quotes it in an ignored part, which the marketer sees, so an offer cannot disappear silently.
 - Each occurrence in the brief gets its own token, so equal amounts can have different roles. A token used in the segment rule must be marked audience, and every audience token must be used in the rule.
+- An amount in an unsupported condition ("last cart above 500 TL") has no place in the rule. The unsupported condition is reported at once, although the token is then missing.
 - Audience and ignored tokens must not appear in the messages: in "20% off for people who spent over 500 TL", the token for 500 TL belongs to the audience. The check is on tokens, not values, so an offer may have the same value.
 - Required offer values: a discount, coupon or price must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. "In the email" means the body; the subject may repeat a value but does not replace it. This defines a missing required token.
+- A follow-up can replace or remove a value, so there the backend cannot know which tokens are required. Claude reports which text uses which token, the backend checks that this is true, and a difference from the brief is shown as a warning. Equal values share one token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
 - The check for invented numbers, links and coupons applies to message texts only. In the segment, a period or count may be converted from words ("one week" to 7 days); the marketer sees the resulting rule before approving.
 - Approval is blocked while a text contains an unknown `{{...}}`, which a marketer's edit can introduce.
@@ -197,7 +222,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Alternative:** Send the discount unmasked. It starts masked. Masked and unmasked output will be compared on sample briefs later (postponed by the project owner). If masking lowers message quality, the discount may be sent unmasked, as the project owner does not consider it very sensitive; the backend then still compares the number with the brief. The other sensitive values stay masked in any case.
 
-**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes and amounts written in words can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These will be listed in the README limitations.
+**Trade-off:** Masking may lower message quality. Values are detected by rules, so person names, unusual coupon codes amounts written in words and unusual spellings can be missed and reach Claude. The checks cannot detect two swapped values, a brief number used with another meaning, or an offer invented in words; the marketer's review and the sample briefs are the safeguard. The role checks cannot detect every wrong role. The database storage is unencrypted. These are listed in the README limitations.
 
 ## 16. Untrusted briefs and prompt injection
 
@@ -214,13 +239,20 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 17. Supported segments and message format
 
-**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report and retries. A cart or purchase condition without a period ("has something in the cart") or with a vague one ("last month", which can be a calendar month or 30 days) stops the brief with its own problem, which tells the marketer to add one, for example "in the last 30 days". No period is ever assumed: Claude has to quote it from the brief, and an answer with a quote that is not in the brief is rejected. "One month" counts as 30 days and "one year" as 365. "Never bought anything" means 0 purchases and "bought before" at least 1 purchase, over all time, so they need no period. "Under 500 TL" and "fewer than 3 purchases" include people who never bought anything. A region ("the Aegean coast") is unsupported too, because the brief does not name the cities. The number of purchases and the total spend have five comparisons: "over 500 TL" (`more_than`) excludes exactly 500, "at least 500 TL" (`at_least`) includes it, "under" (`less_than`) and "at most" (`at_most`) work the same way, and "exactly" is `exactly`. The model names the comparison, the SQL uses the matching operator, and the segment returned to the interface keeps it. A number without a comparison ("customers with 3 purchases") stops the brief with its own problem, which asks whether "at least" or "exactly" is meant. If a brief has several problems of this kind, the first one names the problem and the message lists the others. The number of purchases and the total spend count all purchases, so a period on them is unsupported too. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+
+**Nothing is dropped silently:** A user's brief said "almayanlara" and the mock LLM ignored it, so people who had bought would have got the message too.
+- Parts of the audience that were not understood are reported with their own problem, `not_understood`, which names the words and asks the marketer to write them differently. Claude reports them in a field of its answer.
+- The mock LLM accounts for every word. A word is a part of a condition, or a known harmless word (function words, the offer, wishes about the messages), or it stands where only the offer can be, such as "about ..." or "müşterilere ... duyur", or in a clause that is only about the style of the messages. Everything else is reported. Words such as "yeni" or "ayakkabı" are harmless in an offer but not in front of "müşteriler" or in "ayakkabı alanlar". A word missing from its lists therefore costs a question instead of a wrong audience.
+- The backend checks Claude's answer without a model: if the brief clearly says that its audience added something to the cart, bought or did not buy, and the rule has no matching condition, the answer is rejected and retried. Only forms about people count ("almayanlar", "who bought"), not the offer or the messages ("alışverişini tamamla", "sepetindeki ürünler seni bekliyor"), because a false alarm would reject every retry.
 
 **Why (audience):** An empty segment rule would mean sending to everyone. The backend cannot check that Claude judged "everyone" correctly, so the marketer sees "everyone" and the number of people before approving.
 
+**Limits:** A brief and a follow-up message have at most 4,000 characters each. A longer one is refused with an error before anything is saved.
+
 **Alternative:** HTML email. Rejected: it would add security risk.
 
-**Trade-off:** A brief that needs another condition or OR logic cannot be served, and emails have no formatting. A marketer who means everyone has to say so.
+**Trade-off:** The mock LLM also stops at some briefs that a person would understand, for example with a typing error or an unusual product. The backend check knows common phrases only, so it can miss an unusual one. A brief that needs another condition or OR logic cannot be served, and emails have no formatting. A marketer who means everyone has to say so.
 
 ## 18. Claude's answer is passed on completely
 
@@ -232,7 +264,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 19. Currency
 
-**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira.
+**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency has its own kind of problem: the app stops, names the amount and says that only Turkish lira is supported. It never converts it or reads it as lira. The backend finds it before the Claude call, because Claude would see only a token. An audience amount without any currency ("spent over 900") is not read as lira either: the app stops and asks for the amount in TL. An offer amount without a currency is not covered by this decision; it reaches Claude as an ordinary number.
 
 **Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
 
@@ -260,7 +292,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Why:** `delivery` then needs no user data from `composer`.
 
-**Trade-off:** Name, phone number and email address pass through RabbitMQ and are stored in `delivery`'s database. They are never logged.
+**Trade-off:** Name, phone number and email address pass through `composer`'s outbox and RabbitMQ and are stored in `delivery`'s database. They are never logged.
 
 ## 22. Live statistics in `tracking`
 

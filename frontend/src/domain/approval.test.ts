@@ -31,6 +31,13 @@ describe('approvalBlockers', () => {
     expect(approvalBlockers(campaign(), texts, false)).toHaveLength(2)
   })
 
+  it('blocks a subject with a line break, but not a body', () => {
+    const texts = content({ email_subject: 'a\nb', email_body: 'a\nb' })
+    expect(approvalBlockers(campaign(), texts, false)).toEqual([
+      'The email subject has a line break. Remove it.',
+    ])
+  })
+
   it('blocks while a follow-up is written or retried, although an older draft is complete', () => {
     for (const status of ['generating', 'retrying'] as const) {
       const working = campaign({
