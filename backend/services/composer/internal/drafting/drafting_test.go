@@ -6,11 +6,15 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
 )
+
+// testNow is the time of every test, so that none depends on the date.
+var testNow = time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
 
 // scripted gives one fixed answer, character by character, and keeps the request.
 type scripted struct {
@@ -57,7 +61,7 @@ func segmentJSON(audience, conditions, unsupported, tokens string) string {
 
 func segmentJSONWithoutPeriod(audience, conditions, unsupported, withoutPeriod, tokens string) string {
 	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
-		`],"unsupported_conditions":[` + unsupported + `],"not_understood":[],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"conditions_without_currency":[],"tokens":[` + tokens + `]}`
+		`],"channel_wishes":[],"time_wishes":[],"people_wishes":[],"unsupported_conditions":[` + unsupported + `],"not_understood":[],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"conditions_without_currency":[],"tokens":[` + tokens + `]}`
 }
 
 // reporting fills one of the empty lists of an answer.
@@ -139,7 +143,7 @@ func TestReadAudience(t *testing.T) {
 		{"unrelated", plain, strings.Replace(segmentJSON("missing", "", "", ""), "campaign", "unrelated", 1), UnsupportedBrief},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief))
+			_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief), testNow)
 			if got := outcome(t, err); got != test.want {
 				t.Errorf("got %s, want %s", got, test.want)
 			}
@@ -184,7 +188,7 @@ func TestNothingIsLeftOutOfTheAudience(t *testing.T) {
 		{"no report about what was not understood", "People in Ankara", strings.Replace(segmentJSON("conditions", city, "", ""), `"not_understood":[],`, "", 1), "invalid"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief))
+			_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief), testNow)
 			if got := outcome(t, err); got != test.want {
 				t.Errorf("got %s (%v), want %s", got, err, test.want)
 			}
@@ -194,7 +198,7 @@ func TestNothingIsLeftOutOfTheAudience(t *testing.T) {
 
 func TestNotUnderstoodAsksForOtherWords(t *testing.T) {
 	answer := reporting(segmentJSON("conditions", ankara, "", ""), "not_understood", "zorglu")
-	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("zorglu people in Ankara"))
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("zorglu people in Ankara"), testNow)
 	var problem *Problem
 	if !errors.As(err, &problem) || problem.Kind != NotUnderstood || len(problem.Conditions) != 1 || problem.Conditions[0] != "zorglu" ||
 		problem.CanRetry || !strings.Contains(problem.Message, "in other words") {
@@ -209,7 +213,7 @@ func TestComparisonsReachTheRule(t *testing.T) {
 		}
 		answer := segmentJSON("conditions", `{"type":"total_spend","comparison":"`+comparison+`","amount":"{{amount_1}}"},`+
 			`{"type":"purchase_count","comparison":"`+comparison+`","count":3}`, "", `{"token":"{{amount_1}}","role":"audience"}`)
-		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("500 TL, 3"))
+		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("500 TL, 3"), testNow)
 		if err != nil || found.Rule.Conditions[0].Comparison != comparison || found.Rule.Conditions[1].Comparison != comparison ||
 			*found.Rule.Conditions[0].AmountMinor != 500_00 || *found.Rule.Conditions[1].Count != 3 {
 			t.Errorf("%s: got %+v, %v", comparison, found.Rule, err)
@@ -219,7 +223,7 @@ func TestComparisonsReachTheRule(t *testing.T) {
 
 func TestUnsupportedConditionIsNamedWithItsValue(t *testing.T) {
 	answer := segmentJSON("conditions", "", `"last cart was above {{amount_1}}"`, "")
-	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People whose last cart was above 500 TL."))
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People whose last cart was above 500 TL."), testNow)
 	var problem *Problem
 	if !errors.As(err, &problem) || len(problem.Conditions) != 1 || problem.Conditions[0] != "last cart was above 500 TL" || problem.CanRetry {
 		t.Errorf("got %+v", problem)
@@ -230,7 +234,7 @@ func TestMissingPeriodSaysWhatToAdd(t *testing.T) {
 	read := func(unsupported string) *Problem {
 		t.Helper()
 		answer := segmentJSONWithoutPeriod("conditions", ankara, unsupported, `"has something in the cart"`, "")
-		_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People in Ankara who like shoes. has something in the cart"))
+		_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People in Ankara who like shoes. has something in the cart"), testNow)
 		var problem *Problem
 		if !errors.As(err, &problem) || len(problem.Conditions) != 1 || problem.CanRetry {
 			t.Fatalf("got %+v, %v", problem, err)
@@ -250,7 +254,7 @@ func TestProblemsAreReportedTogether(t *testing.T) {
 	answer := reporting(segmentJSON("missing", "", "", ""), "conditions_without_period", "has a cart")
 	answer = reporting(answer, "conditions_without_comparison", "spent {{amount_1}}")
 	answer = reporting(answer, "conditions_without_currency", "over 900")
-	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("Who has a cart and spent 500 TL or over 900"))
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("Who has a cart and spent 500 TL or over 900"), testNow)
 	var problem *Problem
 	if !errors.As(err, &problem) || problem.Kind != MissingPeriod || problem.CanRetry || len(problem.Conditions) != 1 ||
 		!strings.Contains(problem.Message, "missing for: spent 500 TL.") || !strings.Contains(problem.Message, "currency is also missing for: over 900.") {
@@ -260,7 +264,7 @@ func TestProblemsAreReportedTogether(t *testing.T) {
 
 func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
 	client := &scripted{}
-	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over 50 dollars."))
+	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over 50 dollars."), testNow)
 	if outcome(t, err) != UnsupportedCurrency || client.calls != 0 {
 		t.Errorf("brief: %v after %d calls", err, client.calls)
 	}
@@ -276,7 +280,7 @@ func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
 
 func TestAmountThatMayBeIncompleteStops(t *testing.T) {
 	client := &scripted{}
-	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over iki bin 500 TL."))
+	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over iki bin 500 TL."), testNow)
 	var problem *Problem
 	if !errors.As(err, &problem) || problem.Kind != UnclearAmount || client.calls != 0 || problem.CanRetry ||
 		len(problem.Conditions) != 1 || problem.Conditions[0] != "bin 500 TL" {
@@ -294,7 +298,7 @@ func TestIdentityNumbersAreAlwaysIgnored(t *testing.T) {
 	} {
 		brief := masking.Mask("Send people in Ankara a reminder. Mine is " + value + ".")
 		answer := segmentJSON("conditions", ankara, "", `{"token":"{{`+token+`}}","role":"offer"}`)
-		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, brief)
+		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, brief, testNow)
 		if err != nil || len(found.Tokens) != 1 || found.Tokens[0].Role != masking.RoleIgnored {
 			t.Errorf("%s: got %+v, %v", token, found, err)
 		}
@@ -320,7 +324,7 @@ func TestValuesAreNotSent(t *testing.T) {
 		client.input = ""
 	}
 	ctx, brief := context.Background(), masking.Mask(text)
-	_, _ = ReadAudience(ctx, client, brief)
+	_, _ = ReadAudience(ctx, client, brief, testNow)
 	check("audience")
 	_, _ = Write(ctx, client, brief, func(Texts) {})
 	check("messages")
@@ -442,7 +446,7 @@ func rewriteJSON(t *testing.T, result string, audience bool, use string, texts T
 	if audience {
 		flag = "true"
 	}
-	return `{"result":"` + result + `","audience_change_requested":` + flag + `,"ignored_parts":[],"token_use":[` + use + `],` + textsJSON(t, texts)[1:]
+	return `{"result":"` + result + `","audience_change_requested":` + flag + `,"ignored_parts":[],"channel_wishes":[],"time_wishes":[],"not_understood":[],"token_use":[` + use + `],` + textsJSON(t, texts)[1:]
 }
 
 func TestRewrite(t *testing.T) {
@@ -484,5 +488,49 @@ func TestRewrite(t *testing.T) {
 				t.Error("streamed texts although nothing changes")
 			}
 		})
+	}
+}
+
+// The model only copies the words of a calendar year. What they mean comes from
+// the clock, whatever number of days the model gives.
+func TestCalendarYear(t *testing.T) {
+	bought := func(period string) string {
+		return segmentJSON("conditions", `{"type":"purchased","period":"`+period+`","days":365}`, "", "")
+	}
+	at := func(text string) time.Time {
+		result, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for _, test := range []struct {
+		brief, period, now string
+		year, days         int // 0 if the brief stops
+	}{
+		{"2026 yılında alışveriş yapanlar", "2026 yılında", "2026-12-30T10:00:00Z", 2026, 364},
+		{"2026'da alışveriş yapanlar", "2026'da", "2026-01-01T00:00:00+03:00", 2026, 1},
+		{"people who bought something in 2026", "in 2026", "2026-12-31T20:59:59Z", 2026, 365},
+		{"people who bought something in 2026", "in 2026", "2026-12-31T21:00:00Z", 0, 0}, // 2027 in Turkey
+		{"people who bought something in 2027", "in 2027", "2026-12-31T21:00:00Z", 2027, 1},
+		{"people who bought something in 2028", "in 2028", "2027-01-15T10:00:00Z", 0, 0},
+		{"people who bought something in March 2026", "in March 2026", "2026-07-15T10:00:00Z", 0, 0},
+		{"Mart 2026'da alışveriş yapanlar", "2026'da", "2026-07-15T10:00:00Z", 0, 0},
+		{"people who bought something in 2026 or 2025", "in 2026", "2026-07-15T10:00:00Z", 0, 0},
+		{"2026'dan önce alışveriş yapanlar", "2026'dan önce", "2026-07-15T10:00:00Z", 0, 0},
+		// The model hides the year.
+		{"2025'te alışveriş yapan, son 30 günde almayanlar", "son 30 günde", "2026-07-15T10:00:00Z", 0, 0},
+	} {
+		found, err := ReadAudience(context.Background(), &scripted{answer: bought(test.period)}, masking.Mask(test.brief), at(test.now))
+		if test.year == 0 {
+			problem, ok := err.(*Problem)
+			if !ok || problem.Kind != UnsupportedCondition || !strings.Contains(problem.Message, "only calendar year") || len(problem.Conditions) != 1 {
+				t.Errorf("%q at %s: got %+v, %v", test.brief, test.now, found.Rule, err)
+			}
+			continue
+		}
+		if err != nil || found.Rule.Conditions[0].Year != test.year || found.Rule.Conditions[0].Days != test.days {
+			t.Errorf("%q at %s: got %+v, %v", test.brief, test.now, found.Rule, err)
+		}
 	}
 }

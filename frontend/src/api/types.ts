@@ -88,9 +88,10 @@ export type Comparison = 'more_than' | 'at_least' | 'less_than' | 'at_most' | 'e
 
 export type Condition =
   | { type: 'city'; cities: string[] }
-  | { type: 'added_to_cart'; days: number }
-  | { type: 'purchased'; days: number }
-  | { type: 'not_purchased'; days: number }
+  // With a year, the period starts on 1 January of it instead of days ago.
+  | { type: 'added_to_cart'; days: number; year?: number }
+  | { type: 'purchased'; days: number; year?: number }
+  | { type: 'not_purchased'; days: number; year?: number }
   | { type: 'purchase_count'; comparison: Comparison; count: number }
   /** In kuruş, like `purchases.amount_minor`. */
   | { type: 'total_spend'; comparison: Comparison; amount_minor: number }
@@ -149,11 +150,13 @@ export interface RetryInfo {
 export type ProblemKind =
   | 'unsupported_brief'
   | 'unsupported_condition'
-  /** A part of the audience, or a whole follow-up, was not understood. The marketer writes it differently. */
+  /** Only one channel, another channel, or a sending time. Also for a follow-up. */
+  | 'unsupported_request'
+  /** A part of the audience or of a follow-up, or a whole follow-up, was not understood. The marketer writes it differently. */
   | 'not_understood'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
-  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL". Also for a follow-up. */
+  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL", or is in words. Also for a follow-up. */
   | 'unclear_amount'
   /** A cart or purchase condition without a period. */
   | 'missing_period'

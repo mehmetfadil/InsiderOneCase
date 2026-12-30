@@ -13,9 +13,13 @@ import (
 // left open at the end of a word.
 const (
 	timeUnit = `(?:day|week|month|year|gun|hafta|ay|yil)`
+	// A whole calendar year, such as "2026 yılında" and "during 2026".
+	aYear     = `(?:19|20)\d\d`
+	wholeYear = `(?:\b` + aYear + `(?: yil(?:inda(?:ki)?| ?i (?:icinde|icerisinde|boyunca|suresince|zarfinda))|'?[dt][ae](?:ki)?| (?:icinde|icerisinde|boyunca))\b|` +
+		`\b(?:in|during|within|throughout) (?:the )?(?:year )?` + aYear + `\b)`
 	amountOf = `(?:\d+|an?|one|two|three|four|five|six|bir|iki|uc|dort|bes|alti)`
 	// "last 30 days", "geçen ay" and "since May" can stand anywhere in a sentence.
-	clearPeriod = `\b(?:last|past|previous|this|son|gecen|gectigimiz|onceki|bu) (?:\w+ ){0,3}?` + timeUnit + `[a-z]*(?: icinde| boyunca)?|` +
+	clearPeriod = wholeYear + `|\b(?:last|past|previous|this|son|gecen|gectigimiz|onceki|bu) (?:\w+ ){0,3}?` + timeUnit + `[a-z]*(?: icinde| boyunca)?|` +
 		`\b` + amountOf + ` (?:bucuk )?(?:gun|hafta|ay|yil)d[iu]r\b|\b(?:gun|hafta|ay|yil)lard[iu]r\b|\buzun (?:sure|zaman)d[iu]r\b|` +
 		`\bsince \w+(?: \d+)?|\b\w+(?:'?[dt][ae]n| \w+[dt][ae]n) beri\b|\b(?:recently|lately|son zamanlarda|yakin zamanda)\b`
 	buy = `(?:bought|buy|purchased?|ordered?|shopped|made (?:a|any) (?:purchase|order))`
@@ -123,3 +127,7 @@ func foldRunes(text []rune) string {
 	}
 	return string(folded)
 }
+
+// Fold makes a text comparable: lower case without accents. Every character
+// becomes one byte.
+func Fold(text string) string { return foldRunes([]rune(text)) }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import type { Comparison, Condition } from '../api/types'
+import type { Comparison, Condition, Problem } from '../api/types'
 import {
   conditionLabels,
   isAboutConditions,
@@ -52,6 +52,15 @@ it.each<Condition>([
   expect(conditionLabels([count('at_most', 3), other])[0]).toBe('Made at most 3 purchases')
 })
 
+it('shows a calendar year as its first day', () => {
+  expect(
+    conditionLabels([
+      { type: 'purchased', days: 364, year: 2026 },
+      { type: 'not_purchased', days: 30 },
+    ]),
+  ).toEqual(['Bought something since 1 January 2026', 'Bought nothing in the last 30 days'])
+})
+
 it('does not call an unclear amount unsupported', () => {
   expect(PROBLEM_TITLES.unclear_amount).toBe('An amount is not clear')
   expect(problemPrefix('unclear_amount')).toBe('You wrote')
@@ -62,10 +71,27 @@ it('asks about words that were not understood without calling them unsupported',
   expect(PROBLEM_TITLES.not_understood).toBe('This was not understood')
   expect(problemPrefix('not_understood')).toBe('You wrote')
 
-  const problem = { kind: 'not_understood', message: '', can_retry: false } as const
-  expect(isAboutConditions({ ...problem, conditions: ['loyal'] })).toBe(true)
+  const problem: Problem = {
+    kind: 'not_understood',
+    message: '',
+    conditions: ['loyal'],
+    can_retry: false,
+  }
+  expect(isAboutConditions(problem, 'brief')).toBe(true)
   // A follow-up cannot change the audience.
-  expect(isAboutConditions({ ...problem, conditions: [] })).toBe(false)
+  expect(isAboutConditions(problem, 'follow_up')).toBe(false)
+})
+
+it('names a wish that cannot be fulfilled without calling the brief wrong', () => {
+  expect(PROBLEM_TITLES.unsupported_request).toBe('This cannot be done')
+  expect(problemPrefix('unsupported_request')).toBe('Not supported')
+  const problem: Problem = {
+    kind: 'unsupported_request',
+    message: '',
+    conditions: ['only email'],
+    can_retry: false,
+  }
+  expect(isAboutConditions(problem, 'brief')).toBe(false)
 })
 
 it('has a text for every reason of the delivery service', () => {

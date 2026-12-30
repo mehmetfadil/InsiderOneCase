@@ -237,16 +237,20 @@ type mockRole struct {
 }
 
 type mockSegmentAnswer struct {
-	Request       string          `json:"request"`
-	IgnoredParts  []string        `json:"ignored_parts"`
-	Audience      string          `json:"audience"`
-	Conditions    []mockCondition `json:"conditions"`
-	Unsupported   []string        `json:"unsupported_conditions"`
-	NotUnderstood []string        `json:"not_understood"`
-	NoPeriod      []string        `json:"conditions_without_period"`
-	NoComparison  []string        `json:"conditions_without_comparison"`
-	NoCurrency    []string        `json:"conditions_without_currency"`
-	Tokens        []mockRole      `json:"tokens"`
+	Request      string          `json:"request"`
+	IgnoredParts []string        `json:"ignored_parts"`
+	Audience     string          `json:"audience"`
+	Conditions   []mockCondition `json:"conditions"`
+	// Always empty: the caller finds these by itself.
+	ChannelWishes []string   `json:"channel_wishes"`
+	TimeWishes    []string   `json:"time_wishes"`
+	PeopleWishes  []string   `json:"people_wishes"`
+	Unsupported   []string   `json:"unsupported_conditions"`
+	NotUnderstood []string   `json:"not_understood"`
+	NoPeriod      []string   `json:"conditions_without_period"`
+	NoComparison  []string   `json:"conditions_without_comparison"`
+	NoCurrency    []string   `json:"conditions_without_currency"`
+	Tokens        []mockRole `json:"tokens"`
 }
 
 // splitInjection separates the sentences that are instructions to the model. If
@@ -350,7 +354,7 @@ func unknownPlaces(text string) []string {
 func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(norm.NFC.String(in.Brief))
 	answer := mockSegmentAnswer{
-		Request: "campaign", IgnoredParts: ignored, Audience: "missing", Conditions: []mockCondition{}, Unsupported: []string{},
+		Request: "campaign", IgnoredParts: ignored, Audience: "missing", Conditions: []mockCondition{}, ChannelWishes: []string{}, TimeWishes: []string{}, PeopleWishes: []string{}, Unsupported: []string{},
 		NotUnderstood: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
 	}
 	folded := string(fold(campaign))
@@ -391,7 +395,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 			answer.Conditions = append(answer.Conditions, condition)
 		}
 	}
-	if count, at := mockCount.FindStringSubmatch(folded), mockCount.FindStringIndex(folded); count != nil && !r.inOffer(at) {
+	if count, at := r.count(folded); count != nil && !r.inOffer(at) {
 		n, _ := strconv.Atoi(count[2])
 		compare(mockCondition{Type: "purchase_count", Comparison: mockComparison(count[1], count[3], count[4]), Count: &n}, at)
 	}
@@ -521,6 +525,9 @@ type mockRewriteAnswer struct {
 	Result            string    `json:"result"`
 	AudienceRequested bool      `json:"audience_change_requested"`
 	IgnoredParts      []string  `json:"ignored_parts"`
+	ChannelWishes     []string  `json:"channel_wishes"` // always empty, as above
+	TimeWishes        []string  `json:"time_wishes"`
+	NotUnderstood     []string  `json:"not_understood"`
 	TokenUse          []mockUse `json:"token_use"`
 	mockTexts
 }
@@ -528,8 +535,9 @@ type mockRewriteAnswer struct {
 func mockRewrite(in mockInput) mockRewriteAnswer {
 	request, ignored := splitInjection(in.Request)
 	folded := string(fold(request))
-	answer := mockRewriteAnswer{Result: "changed", IgnoredParts: ignored, TokenUse: []mockUse{}, mockTexts: in.mockTexts}
-	answer.AudienceRequested = mockAudience.MatchString(folded) || mockEveryone.MatchString(folded)
+	answer := mockRewriteAnswer{Result: "changed", IgnoredParts: ignored, ChannelWishes: []string{}, TimeWishes: []string{}, NotUnderstood: []string{}, TokenUse: []mockUse{}, mockTexts: in.mockTexts}
+	audienceOnly, unknown := readFollowUp(request, in)
+	answer.AudienceRequested = mockAudience.MatchString(folded) || mockEveryone.MatchString(folded) || mockNewPeople.MatchString(folded)
 	turkish := mockTurkish.MatchString(in.SMS)
 
 	replaced := false
@@ -569,12 +577,16 @@ func mockRewrite(in mockInput) mockRewriteAnswer {
 		}
 		answer.SMS = strings.TrimSpace(answer.SMS)
 	case replaced:
-	case answer.AudienceRequested:
+	case answer.AudienceRequested && audienceOnly:
 		answer.Result = "unchanged"
 	case mockUnrelated.MatchString(folded) || strings.TrimSpace(request) == "":
 		answer.Result = "unrelated"
 	default:
 		answer.Result = "not_understood"
+	}
+	// Changing only the part that is understood would drop the rest silently.
+	if answer.Result == "changed" && len(unknown) > 0 {
+		answer.Result, answer.NotUnderstood, answer.mockTexts = "not_understood", unknown, in.mockTexts
 	}
 
 	for _, t := range in.Tokens {

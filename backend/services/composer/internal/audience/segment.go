@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jackc/pgx/v5"
@@ -24,12 +25,26 @@ type Rule struct {
 
 // Condition is one condition. Its type decides which other fields are set.
 type Condition struct {
-	Type        string   `json:"type"`
-	Cities      []string `json:"cities,omitempty"`
-	Days        int      `json:"days,omitempty"`
-	Comparison  string   `json:"comparison,omitempty"`
-	Count       *int64   `json:"count,omitempty"`
-	AmountMinor *int64   `json:"amount_minor,omitempty"` // in kuruş
+	Type   string   `json:"type"`
+	Cities []string `json:"cities,omitempty"`
+	Days   int      `json:"days,omitempty"`
+	// Year means from 1 January of that year until now, instead of Days, which
+	// then only say how many days that was when the brief was read.
+	Year        int    `json:"year,omitempty"`
+	Comparison  string `json:"comparison,omitempty"`
+	Count       *int64 `json:"count,omitempty"`
+	AmountMinor *int64 `json:"amount_minor,omitempty"` // in kuruş
+}
+
+// turkey has no daylight saving time.
+var turkey = time.FixedZone("Europe/Istanbul", 3*60*60)
+
+// CurrentYear is the calendar year in Turkey.
+func CurrentYear(now time.Time) int { return now.In(turkey).Year() }
+
+// SinceNewYear sets the period from 1 January of this year until now.
+func (c *Condition) SinceNewYear(now time.Time) {
+	c.Year, c.Days = CurrentYear(now), now.In(turkey).YearDay()
 }
 
 // The supported condition types.
@@ -92,6 +107,9 @@ func (c Condition) validate() error {
 	case AddedToCart, Purchased, NotPurchased:
 		if c.Days < 1 || c.Days > maxDays {
 			return errors.New("invalid number of days")
+		}
+		if c.Year != 0 && (c.Year < 2000 || c.Year > 2100) {
+			return errors.New("invalid year")
 		}
 		return nil
 	case PurchaseCount:
@@ -214,6 +232,13 @@ func newQuery(ctx context.Context, db querier, rule *Rule) (query, error) {
 		q.args = append(q.args, value)
 		return fmt.Sprintf("$%d", len(q.args))
 	}
+	// The first moment of the period.
+	since := func(c Condition) string {
+		if c.Year != 0 {
+			return param(time.Date(c.Year, time.January, 1, 0, 0, 0, 0, turkey)) + `::timestamptz`
+		}
+		return `now() - make_interval(days => ` + param(c.Days) + `)`
+	}
 	conditions := slices.Clone(rule.Conditions)
 	for i, c := range conditions {
 		switch c.Type {
@@ -226,10 +251,10 @@ func newQuery(ctx context.Context, db querier, rule *Rule) (query, error) {
 			parts = append(parts, `u.city = ANY(`+param(spellings)+`::text[])`)
 		case AddedToCart:
 			parts = append(parts, `EXISTS (SELECT FROM cart_additions a
-				WHERE a.user_id = u.id AND a.added_at >= now() - make_interval(days => `+param(c.Days)+`))`)
+				WHERE a.user_id = u.id AND a.added_at >= `+since(c)+`)`)
 		case Purchased, NotPurchased:
 			exists := `EXISTS (SELECT FROM purchases p
-				WHERE p.user_id = u.id AND p.purchased_at >= now() - make_interval(days => ` + param(c.Days) + `))`
+				WHERE p.user_id = u.id AND p.purchased_at >= ` + since(c) + `)`
 			if c.Type == NotPurchased {
 				exists = "NOT " + exists
 			}

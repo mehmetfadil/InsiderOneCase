@@ -1,4 +1,4 @@
-import type { CampaignStatus, Comparison, Condition, Problem, ProblemKind } from '../api/types'
+import type { CampaignStatus, Comparison, Condition, Problem, ProblemKind, Turn } from '../api/types'
 
 export function formatNumber(value: number): string {
   return value.toLocaleString('en-US')
@@ -52,16 +52,20 @@ export function conditionLabels(conditions: Condition[]): string[] {
   })
 }
 
+function period({ days, year }: { days: number; year?: number }): string {
+  return year ? `since 1 January ${year}` : `in the last ${plural(days, 'day', 'days')}`
+}
+
 function conditionLabel(condition: Condition): string {
   switch (condition.type) {
     case 'city':
       return `Lives in ${new Intl.ListFormat('en', { type: 'disjunction' }).format(condition.cities)}`
     case 'added_to_cart':
-      return `Added to cart in the last ${plural(condition.days, 'day', 'days')}`
+      return `Added to cart ${period(condition)}`
     case 'purchased':
-      return `Bought something in the last ${plural(condition.days, 'day', 'days')}`
+      return `Bought something ${period(condition)}`
     case 'not_purchased':
-      return `Bought nothing in the last ${plural(condition.days, 'day', 'days')}`
+      return `Bought nothing ${period(condition)}`
     case 'purchase_count':
       if (condition.comparison === 'exactly' && condition.count === 0) return 'Never bought anything'
       if (condition.comparison === 'at_least' && condition.count === 1) return 'Bought something before'
@@ -84,6 +88,7 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   unsupported_brief: 'This is not a campaign brief',
   unsupported_condition: 'This audience cannot be selected',
+  unsupported_request: 'This cannot be done',
   not_understood: 'This was not understood',
   unsupported_currency: 'An amount is in another currency',
   unclear_amount: 'An amount is not clear',
@@ -103,8 +108,8 @@ export function problemPrefix(kind: ProblemKind): string {
 }
 
 /** Whether it helps to list the conditions an audience can have. Not for a follow-up. */
-export function isAboutConditions({ kind, conditions }: Problem): boolean {
-  return kind === 'unsupported_condition' || (kind === 'not_understood' && conditions.length > 0)
+export function isAboutConditions({ kind }: Problem, turn: Turn['kind']): boolean {
+  return turn === 'brief' && (kind === 'unsupported_condition' || kind === 'not_understood')
 }
 
 const REASONS: Record<string, string> = {

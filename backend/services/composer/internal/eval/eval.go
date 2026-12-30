@@ -9,12 +9,17 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/drafting"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
 )
+
+// Now is the time at which every brief is read, whenever the eval runs, because
+// some briefs name the current year.
+var Now = time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
 
 // Run tries every case once, without retries, and prints the results. It
 // returns how many cases failed.
@@ -43,7 +48,7 @@ func (c Case) run(ctx context.Context, client llm.Client) (texts drafting.Texts,
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	brief := masking.Mask(c.Brief)
-	found, err := drafting.ReadAudience(ctx, client, brief)
+	found, err := drafting.ReadAudience(ctx, client, brief, Now)
 	var problem *drafting.Problem
 	if err != nil && !errors.As(err, &problem) {
 		fail("audience: %v", err)
@@ -92,10 +97,24 @@ func (c Case) run(ctx context.Context, client llm.Client) (texts drafting.Texts,
 			fail("%q is in a message", value)
 		}
 	}
-	if c.FollowUp != "" {
-		result, err := drafting.Rewrite(ctx, client, texts, c.FollowUp, func(drafting.Texts) {})
-		if !errors.As(err, &problem) || problem.Kind != drafting.NotUnderstood || result.Texts != texts {
-			fail("follow-up: got %v, want %s and the same texts", err, drafting.NotUnderstood)
+	for _, f := range c.FollowUps {
+		result, err := drafting.Rewrite(ctx, client, texts, f.Message, func(drafting.Texts) {})
+		got := ""
+		var problem *drafting.Problem
+		switch {
+		case errors.As(err, &problem):
+			got = problem.Kind
+		case err != nil:
+			fail("follow-up %q: %v", f.Message, err)
+			continue
+		}
+		switch {
+		case got != f.Problem || f.Names != "" && !strings.Contains(strings.Join(problem.Conditions, "|"), f.Names):
+			fail("follow-up %q: got %+v, want %q about %q", f.Message, problem, f.Problem, f.Names)
+		case result.AudienceChangeRefused != f.Refused:
+			fail("follow-up %q: other people refused: %t", f.Message, result.AudienceChangeRefused)
+		case f.InSMS == "" && result.Texts != texts, !strings.Contains(result.Texts.SMS, f.InSMS):
+			fail("follow-up %q: got the SMS %q", f.Message, result.Texts.SMS)
 		}
 	}
 	return texts, problems
@@ -115,6 +134,9 @@ func describe(everyone bool, list []audience.Condition) string {
 		part := c.Type + " " + c.Comparison
 		if c.Days != 0 {
 			part += fmt.Sprintf(" %d days", c.Days)
+		}
+		if c.Year != 0 {
+			part += fmt.Sprintf(" since %d", c.Year)
 		}
 		if c.Count != nil {
 			part += fmt.Sprint(" ", *c.Count)

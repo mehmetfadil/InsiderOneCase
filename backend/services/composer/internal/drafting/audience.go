@@ -2,9 +2,11 @@ package drafting
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
@@ -33,6 +35,9 @@ type segmentAnswer struct {
 		Count      *int64   `json:"count"`
 		Amount     string   `json:"amount"`
 	} `json:"conditions"`
+	ChannelWishes           []string `json:"channel_wishes"`
+	TimeWishes              []string `json:"time_wishes"`
+	PeopleWishes            []string `json:"people_wishes"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
 	NotUnderstood           []string `json:"not_understood"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
@@ -46,8 +51,9 @@ type segmentAnswer struct {
 }
 
 // ReadAudience asks who should get the campaign. It returns a *Problem if the
-// brief cannot be used, and an *llm.Error if there is no valid answer.
-func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) (Audience, error) {
+// brief cannot be used, and an *llm.Error if there is no valid answer. The time
+// decides which calendar year is the current one.
+func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked, now time.Time) (Audience, error) {
 	if err := checkAmounts(brief); err != nil {
 		return Audience{}, err
 	}
@@ -69,13 +75,13 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 	if err := decode(text, &answer); err != nil {
 		return Audience{}, err
 	}
-	return checkAudience(answer, brief)
+	return checkAudience(answer, brief, now)
 }
 
-func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
+func checkAudience(answer segmentAnswer, brief masking.Masked, now time.Time) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
+	if answer.IgnoredParts == nil || answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.PeopleWishes == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
 		answer.ConditionsWithoutPeriod == nil || answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
@@ -93,6 +99,10 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 
 	// Reported at once, even if a token is missing from the rest of the answer:
 	// an amount such as "last cart above 500 TL" has no place in it.
+	wishes, err := readRequests(brief, true, answer.ChannelWishes, answer.TimeWishes, answer.PeopleWishes)
+	if err != nil {
+		return result, err
+	}
 	unsupported, err := quotes(answer.UnsupportedConditions, brief.Tokens)
 	if err != nil {
 		return result, err
@@ -114,6 +124,14 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 		return result, err
 	}
 	read := audience.ReadActions(normal(withoutParts(brief.Text, answer.IgnoredParts)))
+	// Only the current calendar year reaches until now. Another one stops the
+	// brief even if the model does not mention it.
+	var otherYears []string
+	for _, p := range read.Periods() {
+		if p.Year != 0 && p.Year != audience.CurrentYear(now) && p.About == audience.PeriodOfAudience {
+			otherYears = append(otherYears, read.Quote(p))
+		}
+	}
 	periodOfOffer := false
 	for _, c := range answer.Conditions {
 		switch about := read.About(normal(c.Period)); {
@@ -121,6 +139,9 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			withoutPeriod = append(withoutPeriod, c.Period)
 		case about == audience.PeriodOfOffer:
 			periodOfOffer = true
+		}
+		if year, named := read.CalendarYear(normal(c.Period)); named && year != audience.CurrentYear(now) && !covered(c.Period, otherYears) {
+			otherYears = append(otherYears, c.Period)
 		}
 		if vaguePeriod.MatchString(strings.TrimSpace(c.Period)) && isQuoteOf(c.Period, brief.Text) {
 			withoutPeriod = append(withoutPeriod, c.Period)
@@ -130,7 +151,9 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			withoutCurrency = append(withoutCurrency, c.Amount)
 		}
 	}
-	if problem := audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
+	// "SMS gönderme" is understood, as a wish.
+	notUnderstood = slices.DeleteFunc(notUnderstood, func(part string) bool { return covered(part, wishes.all()) })
+	if problem := audienceProblem(wishes, yearProblem(otherYears, now), unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
 	}
 
@@ -160,6 +183,10 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			// The model has to show where the brief says it, so that it cannot assume a period.
 			if !isQuoteOf(c.Period, brief.Text) {
 				return result, llm.InvalidAnswer("The answer used a period that is not in the brief.")
+			}
+			// Any other year has stopped the brief. The model does not know the date.
+			if year, _ := read.CalendarYear(normal(c.Period)); year != 0 {
+				condition.SinceNewYear(now)
 			}
 		case audience.TotalSpend:
 			token := findToken(result.Tokens, c.Amount)
@@ -233,13 +260,14 @@ func misreadNever(rule audience.Rule, brief string) bool {
 // audienceProblem is about everything that keeps the audience from being
 // selected. The first kind that applies names the problem, and the message
 // mentions the others, so that the marketer can fix all of them at once.
-func audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
-	var result *Problem
+func audienceProblem(wishes requests, years *Problem, unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
+	result := wishes.problem()
 	for _, found := range []struct {
 		problem *Problem
 		also    string
 	}{
-		{unsupportedConditions(unsupported), ""},
+		{years, years.Message + " This is about: "},
+		{unsupportedConditions(unsupported), "The system cannot check this for the audience either: "},
 		{&Problem{
 			Kind:       NotUnderstood,
 			Message:    "No audience was selected, because a part of the brief was not understood. Write that part in other words, or remove it.",
@@ -270,6 +298,16 @@ func audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutCompariso
 		}
 	}
 	return result
+}
+
+func yearProblem(quotes []string, now time.Time) *Problem {
+	year := audience.CurrentYear(now)
+	return &Problem{
+		Kind: UnsupportedCondition,
+		Message: fmt.Sprintf("The only calendar year the audience can use is the current one, %d, from 1 January until now. "+
+			`Write "in %d", or a number of days until today, such as "in the last 90 days".`, year, year),
+		Conditions: quotes,
+	}
 }
 
 func unsupportedConditions(conditions []string) *Problem {

@@ -23,7 +23,7 @@ func FuzzBrief(f *testing.F) {
 		}
 		start := time.Now()
 		masked := masking.Mask(brief)
-		found, err := drafting.ReadAudience(context.Background(), llm.Mock{}, masked)
+		found, err := drafting.ReadAudience(context.Background(), llm.Mock{}, masked, Now)
 		if err == nil {
 			masked.Tokens = found.Tokens
 			_, _ = drafting.Write(context.Background(), llm.Mock{}, masked, func(drafting.Texts) {})

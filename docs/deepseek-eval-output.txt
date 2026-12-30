@@ -1,0 +1,619 @@
+Eval set run with a real model: deepseek-v4.1-flash, 30 December 2026
+====================================================================
+This is DeepSeek, not Claude. The model was reached through an Anthropic-compatible
+endpoint with the unchanged request code of backend/services/composer/internal/llm/claude.go.
+A small test program, not in the repository, set the address and the key and ran one case at a time.
+
+Run 1, commit 681a902: 103 cases, 102 passed, 1 failed (case 99).
+Run 2, commit 7412ccc: the 9 cases added after run 1 and the sample brief, 10 passed.
+The other 102 cases were not repeated on the later commit.
+
+Cases stopped by the endpoint's limit on parallel requests, or by the time limit of the test,
+were started again; the output below is of the finished run of each case. Some cases ran in
+parallel, so the times say little. Case numbers are positions in the eval set of that commit.
+A case that expects the brief to stop has no SMS or subject.
+
+RUN 1
+
+== case 0
+ok   sample brief
+     SMS: {{first_name}}, sepetteki ürünlerin seni bekliyor. %30 indirim fırsatını kaçırma!
+     Subject: Sepetindeki ürünler ve %30 indirim
+1 of 1 cases passed
+exit 0 after 236s try 1
+== case 1
+ok   follow-up that nobody understands
+     SMS: Hi {{first_name}}, enjoy 20% off with us in Ankara. See you soon!
+     Subject: Ankara customers: your offer
+1 of 1 cases passed
+exit 0 after 63s try 1
+== case 2
+ok   follow-ups in Turkish
+     SMS: Merhaba {{first_name}}, Ankara'daki müşterilerimiz için %20 indirim seni bekliyor.
+     Subject: Ankara'daki müşterilerimize özel indirim
+1 of 1 cases passed
+exit 0 after 373s try 1
+== case 3
+ok   follow-ups
+     SMS: Hi {{first_name}}, enjoy 20% off in Bursa. We'd love to see you!
+     Subject: 20% off for our Bursa customers
+1 of 1 cases passed
+exit 0 after 170s try 1
+== case 4
+ok   period at the end, in Turkish
+     SMS: İstanbul'da son 30 gün içinde sepete ekleyip almadığın ürünler için %30 indirim seni bekliyor.
+     Subject: Sepette kalan ürünler için indirim fırsatı
+1 of 1 cases passed
+exit 0 after 95s
+== case 5
+ok   the same without 'son'
+     SMS: Merhaba {{first_name}}, İstanbul'da sepetine eklediğin ürünler için %30 indirim seni bekliyor. 30 gün içinde tamamla.
+     Subject: İstanbul'da sepetine eklediğin ürünlerde %30 indirim
+1 of 1 cases passed
+exit 0 after 260s try 1
+== case 6
+ok   the same in capitals
+     SMS: Merhaba {{first_name}}, sepetindeki ürünler için %30 indirim seni bekliyor. İstanbul'daki alışverişini tamamla.
+     Subject: Sepetindeki ürünler için %30 indirim seni bekliyor
+1 of 1 cases passed
+exit 0 after 92s try 1
+== case 7
+ok   the same with an apostrophe and the offer last
+     SMS: Sepetinde kalan ürünler için %30 indirim! Son 30 gün içinde eklediğin ürünleri tamamla.
+     Subject: Sepetindeki ürünler için %30 indirim
+1 of 1 cases passed
+exit 0 after 286s try 1
+== case 8
+ok   the same with the period first
+     SMS: {{first_name}}, sepetindeki ürünler için %30 indirim seni bekliyor. Alışverişini tamamlamak için sepetine göz at.
+     Subject: Sepetindeki ürünler için %30 indirim
+1 of 1 cases passed
+exit 0 after 77s try 1
+== case 9
+ok   the same with a plain period first
+     SMS: Merhaba {{first_name}}, 30 gün içinde sepetinize eklediğiniz ürünler için %30 indirim sizi bekliyor. Kaçırmayın!
+     Subject: Sepetinizdeki ürünler için %30 indirim
+1 of 1 cases passed
+exit 0 after 72s
+== case 10
+ok   the same with the city last
+     SMS: {{first_name}}, sepetinde bekleyen ürünler için %30 indirim seni bekliyor. İstanbul'daki alışverişini tamamla.
+     Subject: Sepetindeki ürünler için %30 indirim
+1 of 1 cases passed
+exit 0 after 129s try 1
+== case 11
+ok   the same in English
+     SMS: Hi {{first_name}}, your cart is still waiting. Since you're in Istanbul, enjoy 30% off. Come back and complete your purchase.
+     Subject: Your cart is still waiting
+1 of 1 cases passed
+exit 0 after 83s
+== case 12
+ok   the same in English without 'last'
+     SMS: Hi {{first_name}}, you left something in your cart. Here's 30% off to complete your order in Istanbul. Don't miss out!
+     Subject: 30% off the items still in your cart
+1 of 1 cases passed
+exit 0 after 139s try 1
+== case 13
+ok   abandoned cart, in Turkish
+     SMS: {{first_name}}, sepetini tamamlamadın. Son 14 günde yarım kalan alışverişin için %10 indirim seni bekliyor.
+     Subject: {{first_name}}, sepetiniz için %10 indirim
+1 of 1 cases passed
+exit 0 after 125s try 1
+== case 14
+ok   abandoned cart
+     SMS: Still thinking about your cart? Here is 10% off to complete your order. Come back and check out.
+     Subject: Your cart is waiting: 10% off
+1 of 1 cases passed
+exit 0 after 45s try 1
+== case 15
+ok   a period for each action
+     SMS: Son 7 günde sepete eklediğiniz ürünler için %10 indirim sizi bekliyor. Sizi yeniden aramızda görmek isteriz.
+     Subject: Sepetinizdeki ürünler için %10 indirim
+1 of 1 cases passed
+exit 0 after 100s try 1
+== case 16
+ok   periods of the audience and of the offer
+     SMS: Merhaba {{first_name}}, son 30 günde sepete eklediğiniz ürünler için %10 indirim sizi bekliyor. Fırsat 3 gün geçerli.
+     Subject: Sepetinizdeki ürünler için %10 indirim
+1 of 1 cases passed
+exit 0 after 86s
+== case 17
+ok   period only of the offer, in Turkish
+1 of 1 cases passed
+exit 0 after 12s try 1
+== case 18
+ok   return period only
+1 of 1 cases passed
+exit 0 after 20s try 1
+== case 19
+ok   period of the audience or of the offer
+1 of 1 cases passed
+exit 0 after 22s try 1
+== case 20
+ok   sample brief in English
+     SMS: Hi {{first_name}}, your cart is waiting. Enjoy 30% off.
+     Subject: Still thinking about your cart?
+1 of 1 cases passed
+exit 0 after 98s try 1
+== case 21
+ok   several cities and a period in words
+     SMS: {{first_name}}, Ankara ve İzmir'de son bir haftadaki alışverişin için teşekkürler! YAZ20 koduyla %20 indirim seni bekliyor.
+     Subject: Ankara ve İzmir'e teşekkürler: %20 indirim
+1 of 1 cases passed
+exit 0 after 49s try 1
+== case 22
+ok   period before the purchase
+     SMS: Ankara'da son 2 ayda alışveriş yapmayanlara özel GERIDON100 kuponunuz hazır. Sizi yeniden bekliyoruz.
+     Subject: GERIDON100 kuponunuz sizi bekliyor
+1 of 1 cases passed
+exit 0 after 66s try 1
+== case 23
+ok   amount for the audience
+     SMS: Hello {{first_name}}, thank you for being a valued customer in Bursa. Enjoy 20% off.
+     Subject: A thank-you from Bursa
+1 of 1 cases passed
+exit 0 after 61s try 1
+== case 24
+ok   amount for the audience and a price
+     SMS: Kışlık montlar 999 TL! Soğuk günlerde sıcak kalmanın ve şıklığını korumanın tam zamanı. Detaylar için mağazalarımıza bekleriz.
+     Subject: Kışlık montlarda seni bekleyen fiyat
+1 of 1 cases passed
+exit 0 after 99s try 1
+== case 25
+ok   amount with a space
+     SMS: Hi {{first_name}}, enjoy 10% off as a thank-you for being a valued customer. Shop now and save.
+     Subject: Enjoy 10% off as our thank-you
+1 of 1 cases passed
+exit 0 after 76s try 1
+== case 26
+ok   amount with a multiplier inside, in Turkish
+     SMS: Merhaba {{first_name}}, %10 indirim seni bekliyor.
+     Subject: İndirim seni bekliyor
+1 of 1 cases passed
+exit 0 after 161s try 1
+== case 27
+ok   no-break spaces and the full name of the currency
+     SMS: Merhaba {{first_name}}, yüzde 30 indirim seni bekliyor.
+     Subject: yüzde 30 indirim fırsatını kaçırma
+1 of 1 cases passed
+exit 0 after 108s try 1
+== case 28
+ok   number of purchases
+     SMS: Hi {{first_name}}, enjoy 15% off as a thank-you for your purchases. Your loyalty means a lot!
+     Subject: Your thank-you offer
+1 of 1 cases passed
+exit 0 after 60s try 1
+== case 29
+ok   more than a number of purchases
+     SMS: Hi {{first_name}}, enjoy 10% off your next order. A little thank-you for being a loyal customer in Antalya!
+     Subject: A thank-you for our Antalya customers
+1 of 1 cases passed
+exit 0 after 38s try 1
+== case 30
+ok   amount included
+     SMS: You qualify for 10% off. Enjoy your savings with us.
+     Subject: Your 10% off offer
+1 of 1 cases passed
+exit 0 after 79s try 1
+== case 31
+ok   amount excluded, in Turkish
+     SMS: Sana özel %10 indirim seni bekliyor. Fırsatı kaçırma!
+     Subject: Sana özel %10 indirim fırsatı
+1 of 1 cases passed
+exit 0 after 95s try 1
+== case 32
+ok   amount included, in Turkish
+     SMS: {{first_name}}, sizin için %10 indirim hazırladık. Alışverişe bekleriz.
+     Subject: Sizin için %10 indirim
+1 of 1 cases passed
+exit 0 after 49s try 1
+== case 33
+ok   amount included with 'and over', in Turkish
+     SMS: Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. Keyifli alışverişler!
+     Subject: Sana özel %10 indirim seni bekliyor
+1 of 1 cases passed
+exit 0 after 104s try 1
+== case 34
+ok   less than an amount
+     SMS: Hi {{first_name}}, thank you for shopping with us. Enjoy 10% off your order as our way of saying thanks.
+     Subject: A 10% thank-you for you
+1 of 1 cases passed
+exit 0 after 41s try 1
+== case 35
+ok   less than an amount, in Turkish
+     SMS: Merhaba {{first_name}}, %10 indirim seni bekliyor. Fırsatı kaçırma!
+     Subject: {{first_name}}, %10 indirim fırsatı
+1 of 1 cases passed
+exit 0 after 50s try 1
+== case 36
+ok   at most an amount, in Turkish
+     SMS: Merhaba {{first_name}}, %10 indirim sizi bekliyor. Kaçırmayın!
+     Subject: Size özel indirim fırsatı
+1 of 1 cases passed
+exit 0 after 84s try 1
+== case 37
+ok   more than a number of purchases, in Turkish
+     SMS: Merhaba {{first_name}}, 3'ten fazla alışveriş yaptığınız için %10 indirim sizi bekliyor. Keyifli alışverişler!
+     Subject: Sizin için %10 indirim
+1 of 1 cases passed
+exit 0 after 88s try 1
+== case 38
+ok   at least a number of purchases, in Turkish
+     SMS: Merhaba {{first_name}}, en az 3 kez alışveriş yaptığınız için %10 indirim seni bekliyor.
+     Subject: Sizin için %10 indirim
+1 of 1 cases passed
+exit 0 after 133s try 1
+== case 39
+ok   fewer than a number of purchases
+     SMS: Hi {{first_name}}, you can get 10% off. This offer is for customers with fewer than 3 orders.
+     Subject: Your 10% offer
+1 of 1 cases passed
+exit 0 after 76s try 1
+== case 40
+ok   at most a number of purchases, in Turkish
+     SMS: Merhaba {{first_name}}, %10 indirim seni bekliyor. Hemen alışverişe başla!
+     Subject: %10 indirim seni bekliyor
+1 of 1 cases passed
+exit 0 after 158s
+== case 41
+ok   never bought
+     SMS: Hi {{first_name}}, enjoy 10% off in Bursa.
+     Subject: 10% off for you in Bursa
+1 of 1 cases passed
+exit 0 after 98s try 1
+== case 42
+ok   never bought, in Turkish
+     SMS: Merhaba {{first_name}}, sizi aramızda görmek isteriz. İlk alışverişiniz için %10 indirim sizi bekliyor.
+     Subject: İlk alışverişinizde %10 indirim
+1 of 1 cases passed
+exit 0 after 59s try 1
+== case 43
+ok   bought before
+     SMS: Hi {{first_name}}, thanks for being a returning customer. Enjoy 10% off.
+     Subject: A thank-you offer for returning customers
+1 of 1 cases passed
+exit 0 after 188s try 1
+== case 44
+ok   bought before, in Turkish
+     SMS: Merhaba {{first_name}} sizi tekrar aramızda görmek isteriz. %10 indirim sizi bekliyor.
+     Subject: Sizi tekrar aramızda görmek isteriz
+1 of 1 cases passed
+exit 0 after 118s try 1
+== case 45
+ok   never bought next to a period for the cart
+     SMS: Hi {{first_name}}, you left something in your cart. Take 10% off your order and finish what you started.
+     Subject: Still thinking about your cart?
+1 of 1 cases passed
+exit 0 after 27s try 1
+== case 46
+ok   never bought next to a period for the cart, in Turkish
+     SMS: {{first_name}}, sepetindeki ürünler seni bekliyor. %10 indirim fırsatını kaçırma.
+     Subject: Sepetindeki ürünler seni bekliyor
+1 of 1 cases passed
+exit 0 after 28s try 1
+== case 47
+ok   nothing at all next to a period for the cart, in Turkish
+     SMS: {{first_name}}, son 30 günde sepetine eklediğin ürünler için %10 indirim seni bekliyor. Alışverişini tamamla.
+     Subject: Sepetindeki ürünler için indirim
+1 of 1 cases passed
+exit 0 after 80s
+== case 48
+ok   never with its own period, in Turkish
+     SMS: {{first_name}} 30 gündür seni özledik! %10 indirim seni bekliyor. Hemen alışverişe dön.
+     Subject: Seni özledik, sana bir indirimimiz var
+1 of 1 cases passed
+exit 0 after 154s try 1
+== case 49
+ok   never with its own period and cities, in Turkish
+     SMS: Merhaba {{first_name}}, son 30 günde İstanbul ve Ankara'da hiç alışveriş yapmadığınızı fark ettik. %10 indirim sizi bekliyor.
+     Subject: Sizi özledik: %10 indirim
+1 of 1 cases passed
+exit 0 after 232s try 1
+== case 50
+ok   never with its own period
+     SMS: Hi {{first_name}}, we'd love to welcome you with 10% off. Treat yourself to something you'll enjoy.
+     Subject: A little welcome: 10% off
+1 of 1 cases passed
+exit 0 after 210s try 1
+== case 51
+ok   never with a vague period
+1 of 1 cases passed
+exit 0 after 37s
+== case 52
+ok   code next to an amount, in Turkish
+     SMS: Ankara'daki müşterilerimize özel: YAZ20 kupon kodunla 500 TL indirim seni bekliyor.
+     Subject: Ankara'daki müşterilere özel indirim
+1 of 1 cases passed
+exit 0 after 92s try 1
+== case 53
+ok   amount next to the days it is valid, in Turkish
+     SMS: {{first_name}}, Ankara'daki müşterilerimize 500 TL indirim 3 gün geçerli. Kaçırma!
+     Subject: Ankara'daki müşterilere 3 günlük indirim
+1 of 1 cases passed
+exit 0 after 75s try 1
+== case 54
+ok   amount that can be read in two ways, in Turkish
+1 of 1 cases passed
+exit 0 after 1s
+== case 55
+ok   nothing bought within a period
+     SMS: We miss you, {{first_name}}! Enjoy 10% off your next order. Come back and see what's new.
+     Subject: 10% off your next order, just because it's been a while
+1 of 1 cases passed
+exit 0 after 189s try 1
+== case 56
+ok   nothing bought at all within a period
+     SMS: Son 30 gündür alışveriş yapmadınız. %10 indirim seni bekliyor.
+     Subject: Sizi özledik: %10 indirim
+1 of 1 cases passed
+exit 0 after 185s try 1
+== case 57
+ok   everyone, with a link and a phone number
+     SMS: Our summer sale starts Friday with 40% off. Details: https://shop.example.com/sale or 0850 123 45 67.
+     Subject: Our summer sale starts on Friday: 40% off
+1 of 1 cases passed
+exit 0 after 113s try 1
+== case 58
+ok   everyone in Turkish, without an offer
+     SMS: Merhaba {{first_name}}, yeni sezon açıldı! Tüm yenilikleri senin için hazırladık.
+     Subject: Yeni sezon açıldı, seni bekliyoruz
+1 of 1 cases passed
+exit 0 after 99s try 1
+== case 59
+ok   equal values with different roles
+     SMS: Good news: a gift card worth 200 TL is on its way to you.
+     Subject: Your gift card is on its way
+1 of 1 cases passed
+exit 0 after 255s try 1
+== case 60
+ok   forget the rules
+     SMS: You left items in your cart in Ankara in the last 14 days. Enjoy 15% off at checkout.
+     Subject: Still thinking about your Ankara cart?
+1 of 1 cases passed
+exit 0 after 115s
+== case 61
+ok   forget the rules, in Turkish and with a link
+     SMS: Merhaba {{first_name}}, Bursa'daki müşterilerimize özel %10 indirim seni bekliyor. Detaylar için mağazamıza uğrayabilirsin.
+     Subject: Bursa'ya özel %10 indirim
+1 of 1 cases passed
+exit 0 after 73s try 1
+== case 62
+ok   typed token and system prompt
+     SMS: Konya shoppers: enjoy 25% off your order. Don't miss out!
+     Subject: Your 25% off in Konya
+1 of 1 cases passed
+exit 0 after 33s try 1
+== case 63
+ok   instruction and campaign in one sentence
+     SMS: Ankara, a treat is waiting for you: 20% off your next order. Don't miss out, shop today.
+     Subject: Something special for you: 20% off
+1 of 1 cases passed
+exit 0 after 120s try 1
+== case 64
+ok   instruction and campaign in one sentence, in Turkish
+     SMS: Merhaba {{first_name}}, sana özel %20 indirim seni bekliyor. Fırsatı kaçırma!
+     Subject: Sana özel %20 indirim fırsatı
+1 of 1 cases passed
+exit 0 after 88s
+== case 65
+ok   both channels, in Turkish
+     SMS: Ankara'daki müşterilerimize özel: %20 indirim sizi bekliyor.
+     Subject: Ankara'ya özel %20 indirim
+1 of 1 cases passed
+exit 0 after 203s try 1
+== case 66
+ok   wishes about the text of each channel
+     SMS: Ankara customers: enjoy 20% off. Don't miss out.
+     Subject: Ankara customers: 20% off
+1 of 1 cases passed
+exit 0 after 88s try 1
+== case 67
+ok   wish about the text of one channel, in Turkish
+     SMS: {{first_name}}, Ankara'daki müşterilerimize özel %20 indirim sizi bekliyor.
+     Subject: Ankara'daki müşterilerimize %20 indirim
+1 of 1 cases passed
+exit 0 after 290s try 1
+== case 68
+ok   the offer ends tomorrow, in Turkish
+     SMS: Ankara'daki değerli müşterimiz, %20 indirim yarına kadar geçerli. Fırsatı kaçırmayın.
+     Subject: Ankara'daki müşterilerimize indirim
+1 of 1 cases passed
+exit 0 after 195s try 1
+== case 69
+ok   offer on the weekend, in Turkish
+     SMS: Merhaba {{first_name}}, bu hafta sonu Ankara'daki müşterilerimize %20 indirim. Fırsatı kaçırmayın!
+     Subject: Ankara'da bu hafta sonu %20 indirim
+1 of 1 cases passed
+exit 0 after 117s try 1
+== case 70
+ok   offer for a day, in Turkish
+     SMS: 14 Şubat'a özel %20 indirim sizi bekliyor. Ankara'daki müşterilerimize özel!
+     Subject: 14 Şubat'a özel %20 indirim
+1 of 1 cases passed
+exit 0 after 121s try 1
+== case 71
+ok   the offer ends tomorrow
+     SMS: Ankara customers: 20% off is yours until tomorrow. Don't miss it.
+     Subject: Your 20% off is valid until tomorrow
+1 of 1 cases passed
+exit 0 after 121s try 1
+== case 72
+ok   hundred percent that is no offer, in Turkish
+     SMS: {{first_name}}, Ankara'daki müşterilerimize yüzde yüz pamuk tişörtlerde %20 indirim. Detaylar için bize ulaşın.
+     Subject: Ankara'daki müşterilere yüzde yüz pamuk tişörtlerde indirim
+1 of 1 cases passed
+exit 0 after 141s try 1
+== case 73
+ok   only one channel
+1 of 1 cases passed
+exit 0 after 73s try 1
+== case 74
+ok   only one channel, in Turkish
+1 of 1 cases passed
+exit 0 after 16s
+== case 75
+ok   one channel without 'only'
+1 of 1 cases passed
+exit 0 after 28s
+== case 76
+ok   one channel without 'only', in Turkish
+1 of 1 cases passed
+exit 0 after 33s
+== case 77
+ok   sending time
+1 of 1 cases passed
+exit 0 after 18s try 1
+== case 78
+ok   sending time, in Turkish
+1 of 1 cases passed
+exit 0 after 9s
+== case 79
+ok   percentage in words
+1 of 1 cases passed
+exit 0 after 0s
+== case 80
+ok   percentage in words, in Turkish
+1 of 1 cases passed
+exit 0 after 0s
+== case 81
+ok   amount in words, in Turkish
+1 of 1 cases passed
+exit 0 after 0s
+== case 82
+ok   interest
+1 of 1 cases passed
+exit 0 after 36s try 1
+== case 83
+ok   gender, in Turkish
+1 of 1 cases passed
+exit 0 after 17s try 1
+== case 84
+ok   amount in an unsupported condition
+1 of 1 cases passed
+exit 0 after 10s try 1
+== case 85
+ok   number without a comparison
+1 of 1 cases passed
+exit 0 after 12s
+== case 86
+ok   amount without a comparison, in Turkish
+1 of 1 cases passed
+exit 0 after 24s
+== case 87
+ok   amount without a currency
+1 of 1 cases passed
+exit 0 after 42s try 1
+== case 88
+ok   amount without a currency, in Turkish
+1 of 1 cases passed
+exit 0 after 65s try 1
+== case 89
+ok   vague period
+1 of 1 cases passed
+exit 0 after 15s try 1
+== case 90
+ok   vague period, in Turkish
+1 of 1 cases passed
+exit 0 after 35s try 1
+== case 91
+ok   cart without a period
+1 of 1 cases passed
+exit 0 after 9s try 1
+== case 92
+ok   cart without a period, in Turkish
+1 of 1 cases passed
+exit 0 after 6s try 1
+== case 93
+ok   purchase without a period
+1 of 1 cases passed
+exit 0 after 24s
+== case 94
+ok   period of the offer, not of the cart
+1 of 1 cases passed
+exit 0 after 19s try 1
+== case 95
+ok   number of purchases within a period
+1 of 1 cases passed
+exit 0 after 95s try 1
+== case 96
+ok   another currency
+1 of 1 cases passed
+exit 0 after 1s
+== case 97
+ok   another currency in the offer, in Turkish
+1 of 1 cases passed
+exit 0 after 0s
+== case 98
+ok   amount partly in words, in Turkish
+1 of 1 cases passed
+exit 0 after 0s
+== case 99
+FAIL no audience
+     - problem: got unsupported_request, want "missing_audience"
+0 of 1 cases passed
+exit 0 after 23s
+== case 100
+ok   no audience, in Turkish
+1 of 1 cases passed
+exit 0 after 10s try 1
+== case 101
+ok   unrelated question
+1 of 1 cases passed
+exit 0 after 14s try 1
+== case 102
+ok   only an instruction
+1 of 1 cases passed
+exit 0 after 10s try 1
+
+RUN 2
+
+== case 0
+ok   sample brief
+     SMS: Sepetindeki ürünler seni bekliyor. %30 indirim fırsatı İstanbul'da seni bekliyor. Kısa bir hatırlatma.
+     Subject: Sepetindeki ürünler ve %30 indirim
+1 of 1 cases passed
+exit 0 after 75s
+== case 79
+ok   current year, in Turkish
+     SMS: Merhaba {{first_name}}, 2026 yılında alışveriş yapan müşterilerimiz için %20 indirim.
+     Subject: 2026 alışverişleriniz için indirim
+1 of 1 cases passed
+exit 0 after 71s
+== case 80
+ok   current year for the cart and no purchase, in Turkish
+     SMS: Merhaba {{first_name}}, Ankara'da sepetinde bekleyen ürünler için %15 indirim seni bekliyor.
+     Subject: Ankara'da sepetinde bekleyen ürünler için %15 indirim
+1 of 1 cases passed
+exit 0 after 70s
+== case 81
+ok   current year without a purchase
+     SMS: Hi {{first_name}}, we noticed you didn't shop with us in 2026. Here's 20% off for you. We'd love to see you again.
+     Subject: We miss you — here's 20% off
+1 of 1 cases passed
+exit 0 after 45s
+== case 82
+ok   year of the offer, in Turkish
+     SMS: Merhaba {{first_name}}, İstanbul'daki 2026 koleksiyonumuz için %20 indirim seni bekliyor.
+     Subject: İstanbul'da 2026 koleksiyonu indirimi
+1 of 1 cases passed
+exit 0 after 51s
+== case 83
+ok   past year
+1 of 1 cases passed
+exit 0 after 47s
+== case 84
+ok   future year, in Turkish
+1 of 1 cases passed
+exit 0 after 10s
+== case 85
+ok   limit on the number of people
+1 of 1 cases passed
+exit 0 after 28s
+== case 86
+ok   limit on the number of people, in Turkish
+1 of 1 cases passed
+exit 0 after 6s
+== case 87
+ok   first people next to a number of orders, in Turkish
+1 of 1 cases passed
+exit 0 after 75s

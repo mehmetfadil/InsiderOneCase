@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { Problem } from '../../api/types'
+import type { Problem, Turn } from '../../api/types'
 import { isAboutConditions, problemPrefix, PROBLEM_TITLES } from '../../domain/labels'
 import NoticeBox from '../ui/NoticeBox.vue'
 
 defineProps<{
   problem: Problem
+  turnKind: Turn['kind']
   /** Only the last message can still be acted on. */
   actionable: boolean
   canEditBrief: boolean
@@ -24,7 +25,7 @@ defineEmits<{ retry: []; editBrief: [] }>()
         {{ problemPrefix(problem.kind) }}: <strong>{{ condition }}</strong>
       </li>
     </ul>
-    <p v-if="isAboutConditions(problem)" class="supported">
+    <p v-if="isAboutConditions(problem, turnKind)" class="supported">
       An audience can use city, days since adding to cart or buying, number of purchases, and total
       spend in Turkish lira.
     </p>
