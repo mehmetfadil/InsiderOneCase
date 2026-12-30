@@ -151,6 +151,8 @@ export type ProblemKind =
   | 'unsupported_condition'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
+  /** Another number stands next to an amount, as in "1234 500 TL". Also for a follow-up. */
+  | 'unclear_amount'
   /** A cart or purchase condition without a period. */
   | 'missing_period'
   /** "3 purchases" could mean at least or exactly 3. */
@@ -167,7 +169,7 @@ export interface Problem {
   kind: ProblemKind
   /** One sentence for the marketer. */
   message: string
-  /** The parts of the audience the problem is about, in the words of the brief. Can be empty. */
+  /** The parts of the text the problem is about, in the words of the marketer. Can be empty. */
   conditions: string[]
   can_retry: boolean
 }

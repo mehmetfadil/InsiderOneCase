@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 
 import type { Comparison, Condition } from '../api/types'
-import { conditionLabels, reasonLabel } from './labels'
+import { conditionLabels, problemPrefix, PROBLEM_TITLES, reasonLabel } from './labels'
 
 const count = (comparison: Comparison, value: number): Condition => ({
   type: 'purchase_count',
@@ -44,6 +44,12 @@ it.each<Condition>([
   spend('more_than', 0),
 ])('does not say so if another condition requires a purchase', (other) => {
   expect(conditionLabels([count('at_most', 3), other])[0]).toBe('Made at most 3 purchases')
+})
+
+it('does not call an unclear amount unsupported', () => {
+  expect(PROBLEM_TITLES.unclear_amount).toBe('An amount is not clear')
+  expect(problemPrefix('unclear_amount')).toBe('You wrote')
+  expect(problemPrefix('unsupported_currency')).toBe('Not supported')
 })
 
 it('has a text for every reason of the delivery service', () => {

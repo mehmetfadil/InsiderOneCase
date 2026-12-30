@@ -108,6 +108,19 @@ it('asks again once when the audience grew', async () => {
   expect(await settle(store.approve())).toBe(true)
 })
 
+it('keeps the draft when a follow-up has an unclear amount', async () => {
+  const store = await start(CART_BRIEF)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await settle(store.sendMessage('Mention 1234 500 TL'))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(store.campaign?.turns[1]).toMatchObject({
+    status: 'stopped',
+    problem: { kind: 'unclear_amount', conditions: ['1234 500 TL'], can_retry: false },
+  })
+  expect(store.draft?.id).toBe(1)
+  expect(store.blockers).toEqual([])
+})
+
 it('stops at a missing period instead of assuming one', async () => {
   const store = await start('Offer 10% off to people in Bursa with something in their cart.')
   await vi.advanceTimersByTimeAsync(3000)

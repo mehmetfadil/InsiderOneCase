@@ -12,6 +12,8 @@ it.each<[string, ProblemKind, string[]]>([
   ['10% off for customers who spent 500 TL', 'missing_comparison', ['spent 500 TL']],
   ['10% off for customers who spent over 500', 'missing_currency', ['spent over 500']],
   ['10% off for customers who spent over $500', 'unsupported_currency', ['$500']],
+  ['10% off for customers who spent over 1234 500 TL', 'unclear_amount', ['1234 500 TL']],
+  ['iki bin 500 TL üzeri harcayanlara %10 indirim', 'unclear_amount', ['bin 500 TL']],
   ['10% off for our customers', 'missing_audience', []],
 ])('assumes nothing in "%s"', (brief, kind, conditions) => {
   expect(readAudience(brief).problem).toMatchObject({ kind, conditions, can_retry: false })

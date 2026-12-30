@@ -8,6 +8,8 @@ export type Audience =
   | { conditions: null; problem: Problem }
 
 const FOREIGN_AMOUNT = /[$€£]\s?\d+|\d+\s?(?:[$€£]|usd|eur|dollars?|euros?|dolar)/gi
+/** "1234 500 TL" or "iki bin 500 TL", but not "2 500 TL" or "2 bin 500 TL". */
+const UNCLEAR_AMOUNT = /(?:\d{4,}|(?<!\d\s?)\bbin)\s\d+\s?(?:tl|lira)/gi
 const PERIOD = /(?:last|past|son)\s+(\d+)\s*(?:gün|day)/i
 const CART = /(?:something|items) in (?:the|their) cart|full cart|\bcart\b|sepet\p{L}*/iu
 const NEVER_PURCHASED = /never bought(?: anything)?|hiç alışveriş yapmayan/i
@@ -20,15 +22,30 @@ const PURCHASE_COUNT =
 const SPEND = /spen[dt]\s+(?:[a-z]+\s+){0,2}(\d+)(?:\s*(tl|lira))?/i
 const SPEND_TR = /(\d+)(?:\s*(tl|lira))?(?:'\S+)?(?:\s+\S+)?\s+harca/i
 
-export function readAudience(brief: string): Audience {
-  const foreign = brief.match(FOREIGN_AMOUNT)
+/** For a brief and for a follow-up. */
+export function amountProblem(text: string): Problem | null {
+  const foreign = text.match(FOREIGN_AMOUNT)
   if (foreign) {
-    return stop(
+    return problem(
       'unsupported_currency',
       'Only Turkish lira is supported. Give every amount in lira.',
       foreign,
     )
   }
+  const unclear = text.match(UNCLEAR_AMOUNT)
+  if (unclear) {
+    return problem(
+      'unclear_amount',
+      'An amount has another number next to it, so it is not clear how much is meant. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.',
+      unclear,
+    )
+  }
+  return null
+}
+
+export function readAudience(brief: string): Audience {
+  const amounts = amountProblem(brief)
+  if (amounts) return { conditions: null, problem: amounts }
   if (/shoes|ayakkab/i.test(brief)) {
     return stop(
       'unsupported_condition',
@@ -128,5 +145,9 @@ function comparisonOf(brief: string, match: RegExpExecArray): Comparison | undef
 }
 
 function stop(kind: Problem['kind'], message: string, conditions: string[]): Audience {
-  return { conditions: null, problem: { kind, message, conditions, can_retry: false } }
+  return { conditions: null, problem: problem(kind, message, conditions) }
+}
+
+function problem(kind: Problem['kind'], message: string, conditions: string[]): Problem {
+  return { kind, message, conditions, can_retry: false }
 }

@@ -24,7 +24,7 @@ import {
 } from '../domain/campaign'
 import { toSingleLine } from '../domain/input'
 import { campaignTotals } from '../domain/stats'
-import { readAudience } from './audience'
+import { amountProblem, readAudience } from './audience'
 import { deliverOne, emptyStats, newTurn, seedCampaigns } from './seed'
 import { checkContent, readSegment, rewriteMessages, writeMessages } from './writer'
 
@@ -146,6 +146,8 @@ export function createMockClient(): MockClient {
     if (turn.status !== 'generating') return
     const brief = currentBrief(campaign)!
     const invalid = /demo: retry/.test(turn.message) && failures < 2
+    const amounts = amountProblem(turn.message)
+    if (amounts) return stop(campaign, turn, amounts)
     if (turn.kind === 'follow_up') {
       const previous = currentDraft(campaign)!.content!
       turn.audience_change_refused =
