@@ -14,6 +14,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 )
 
@@ -58,6 +59,12 @@ func Publisher(db *pgxpool.Pool, exchange string) rabbitmq.Worker {
 			}
 		}
 	}
+}
+
+// Backlog counts the saved events that are not published yet.
+func Backlog(db *pgxpool.Pool) metrics.Metric {
+	return metrics.NewQuery(db, "outbox_backlog", "Saved events that are not published yet, the same number in every replica.",
+		`SELECT count(*) FROM outbox WHERE published_at IS NULL`)
 }
 
 type savedEvent struct {

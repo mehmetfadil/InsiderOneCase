@@ -15,6 +15,7 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
@@ -63,9 +64,10 @@ func run(ctx context.Context) error {
 
 	// Stops before broker is closed, also when the HTTP server fails.
 	ctx, stop := context.WithCancel(ctx)
-	var sender sync.WaitGroup
-	sender.Go(func() { sending.New(db, providerURL, retryDelays).Run(ctx) })
-	defer sender.Wait()
+	sender := sending.New(db, providerURL, retryDelays)
+	var running sync.WaitGroup
+	running.Go(func() { sender.Run(ctx) })
+	defer running.Wait()
 	defer stop()
 
 	mux := http.NewServeMux()
@@ -74,6 +76,7 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	metrics.Register(mux, append(sender.Metrics(), outbox.Backlog(db))...)
 	return service.Serve(ctx, mux)
 }
 

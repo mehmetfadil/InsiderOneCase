@@ -9,6 +9,7 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
@@ -55,6 +56,7 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	metrics.Register(mux, stats.Metric(db))
 	stats.Register(mux, db, ctx)
 	return service.Serve(ctx, mux)
 }

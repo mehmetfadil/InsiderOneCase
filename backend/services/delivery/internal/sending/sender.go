@@ -47,7 +47,7 @@ const (
 	claimAhead  = 50 * time.Millisecond
 	idleWait    = 100 * time.Millisecond
 	busyWait    = 10 * time.Millisecond
-	missedWait  = 10 * time.Second // between warnings about missed slots
+	reportWait  = 10 * time.Second // between send rates and warnings about missed slots
 	settleWait  = time.Second
 	errorWait   = time.Second
 	dialTimeout = 100 * time.Millisecond
@@ -68,6 +68,7 @@ type Sender struct {
 	lease       time.Duration // how long a replica keeps a message it has taken
 	consentWait time.Duration
 	timing      *timing
+	counters    *counters
 }
 
 // New creates a sender for the provider at baseURL. A message gets one attempt
@@ -94,6 +95,7 @@ func New(db *pgxpool.Pool, baseURL string, retryDelays []time.Duration) *Sender 
 		lease:       timeout + databaseTimeout + 5*time.Second,
 		consentWait: 5 * time.Second,
 		timing:      newTiming(),
+		counters:    newCounters(),
 	}
 }
 
@@ -113,7 +115,8 @@ func (s *Sender) Run(ctx context.Context) {
 		}
 	})
 	loops.Go(func() {
-		for sleep(ctx, missedWait) {
+		for began := time.Now(); sleep(ctx, reportWait); began = time.Now() {
+			s.counters.updateRate(time.Since(began))
 			if n := s.timing.missed.Swap(0); n > 0 {
 				slog.Warn("send slots missed, the database or this replica is slow",
 					"slots", n, "lead", s.timing.leadTime().String())
@@ -159,7 +162,9 @@ func (s *Sender) dispatch(ctx context.Context, channel string) {
 				ready, err := s.prepare(ctx, m, slot)
 				<-waiting
 				if ready {
-					err = s.record(m, s.send(m, slot))
+					r := s.send(m, slot)
+					s.counters.count(m, r)
+					err = s.record(m, r)
 				}
 				if err != nil {
 					// The message becomes due again when its lease ends.

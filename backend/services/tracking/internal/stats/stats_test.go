@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +15,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/testenv"
@@ -164,5 +168,23 @@ func TestMalformedEventDoesNotStopTheBatch(t *testing.T) {
 	broker.Close() // gives back what was not acknowledged
 	if n := queued(Queue.Name); n != 0 {
 		t.Errorf("%d events were not acknowledged", n)
+	}
+}
+
+func TestMetricAddsUpTheCampaigns(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	other := status(3, 1, events.StatusFailed, events.ReasonPermanentError)
+	other.CampaignID = 2
+	count(t, db, status(1, 1, events.StatusSent, ""), status(2, 1, events.StatusFailed, events.ReasonPermanentError), other)
+
+	mux := http.NewServeMux()
+	metrics.Register(mux, Metric(db))
+	answer := httptest.NewRecorder()
+	mux.ServeHTTP(answer, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if want := `
+tracking_messages{channel="sms",status="failed",reason="permanent_error"} 2
+tracking_messages{channel="sms",status="sent",reason=""} 1
+`; !strings.HasSuffix(answer.Body.String(), want) {
+		t.Errorf("got:\n%s", answer.Body.String())
 	}
 }

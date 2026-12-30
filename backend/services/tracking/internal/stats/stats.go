@@ -10,6 +10,7 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/consumer"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 )
 
@@ -61,6 +62,13 @@ func apply(ctx context.Context, db *pgxpool.Pool, batch []events.MessageStatus) 
 		ON CONFLICT (campaign_id, channel, status, reason) DO UPDATE
 		SET count = c.count + excluded.count`, batch)
 	return err
+}
+
+// Metric has the results of all campaigns together.
+func Metric(db *pgxpool.Pool) metrics.Metric {
+	return metrics.NewQuery(db, "tracking_messages", "Messages with a final status, in all campaigns together.", `
+		SELECT sum(count)::bigint, channel, status, reason FROM counts
+		GROUP BY channel, status, reason HAVING sum(count) > 0 ORDER BY channel, status, reason`, "channel", "status", "reason")
 }
 
 // Campaign has the results of one campaign so far, in the form that the browser gets.
