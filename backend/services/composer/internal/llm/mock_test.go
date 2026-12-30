@@ -189,3 +189,38 @@ func TestMockRewrite(t *testing.T) {
 		}
 	}
 }
+
+func TestMockReadsEveryCustomerAsAll(t *testing.T) {
+	for brief, want := range map[string]string{
+		"Give every customer {{discount_1}} off.":                                          "everyone",
+		"Offer {{discount_1}} off to each of our members":                                  "everyone",
+		"Her müşteriye {{discount_1}} indirim gönder":                                      "everyone",
+		"Her müşterimize {{discount_1}} indirim gönder":                                    "everyone",
+		"Give every customer in Ankara {{discount_1}} off.":                                "city",
+		"Give {{discount_1}} off to every customer who bought nothing in the last 30 days": "not_purchased",
+	} {
+		got := segmentOf(brief)
+		kind := got.Audience
+		if len(got.Conditions) == 1 {
+			kind = got.Conditions[0].Type
+		}
+		if got.stops() || len(got.Conditions) > 1 || kind != want {
+			t.Errorf("%q: got %+v, want %s", brief, got, want)
+		}
+	}
+	for brief, want := range map[string]string{
+		"Offer {{discount_1}} off every week":                                  "every",
+		"Offer {{discount_1}} off every order":                                 "", // stops without an audience
+		"Offer {{discount_1}} off every purchase":                              "", // stops without an audience
+		"Offer {{discount_1}} off each item":                                   "each",
+		"Offer {{discount_1}} off every customer order":                        "every",
+		"Offer {{discount_1}} off to every new customer":                       "every",
+		"Offer {{discount_1}} off to people in Ankara and every subscriber":    "every",
+		"Offer {{discount_1}} off to people in Ankara, a gift to every member": "every",
+	} {
+		got := segmentOf(brief)
+		if got.Audience == "everyone" || !strings.Contains(strings.Join(got.NotUnderstood, "|"), want) {
+			t.Errorf("%q: got %+v, want %q", brief, got, want)
+		}
+	}
+}

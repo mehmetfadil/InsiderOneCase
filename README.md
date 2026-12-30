@@ -220,7 +220,7 @@ docker compose run --rm --build --no-deps composer eval
 
 It prints each case with its SMS and subject, and exits non-zero if a case fails. A single run says little about a rare mistake.
 
-The set was run once with a real model, but **not with Claude**: `deepseek-v4.1-flash`, through an Anthropic-compatible endpoint and the same Claude client code. 102 of 103 cases passed, and so did the 9 cases added later. The raw output is in [`docs/deepseek-eval-output.txt`](docs/deepseek-eval-output.txt).
+The set was run once with a real model, but **not with Claude**: `deepseek-v4.1-flash`, through an Anthropic-compatible endpoint and the same Claude client code. 102 of 103 cases passed, and so did the 9 cases added later; the last two cases in the file, added after that, were not tried with it. The raw output is in [`docs/deepseek-eval-output.txt`](docs/deepseek-eval-output.txt).
 
 The failed case is "Send a 10% off coupon this weekend." It has no audience and asks for a sending time. The brief was stopped, but for the sending time instead of the missing audience. The expected answer was not changed.
 
