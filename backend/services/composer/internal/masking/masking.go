@@ -59,6 +59,9 @@ type Masker struct {
 	// Reuse gives equal values the same token.
 	Reuse  bool
 	Tokens []Token
+
+	counts map[Kind]int
+	byText map[string]Token // by kind and canonical value, for Reuse
 }
 
 // Mask replaces the values in a text. Braces are removed, except those of a
@@ -77,18 +80,20 @@ func (m *Masker) Mask(text string) string {
 }
 
 func (m *Masker) token(kind Kind, value string) Token {
-	count := 1
-	for _, t := range m.Tokens {
-		if t.Kind != kind {
-			continue
-		}
-		if m.Reuse && canonical(kind, t.Value) == canonical(kind, value) {
+	key := ""
+	if m.Reuse {
+		key = string(kind) + " " + canonical(kind, value)
+		if t, ok := m.byText[key]; ok {
 			return t
 		}
-		count++
 	}
-	t := Token{Name: fmt.Sprintf("%s_%d", kind, count), Kind: kind, Value: value}
+	if m.counts == nil {
+		m.counts, m.byText = map[Kind]int{}, map[string]Token{}
+	}
+	m.counts[kind]++
+	t := Token{Name: fmt.Sprintf("%s_%d", kind, m.counts[kind]), Kind: kind, Value: value}
 	m.Tokens = append(m.Tokens, t)
+	m.byText[key] = t
 	return t
 }
 
@@ -111,11 +116,13 @@ func withoutBraces(text string) string {
 
 // Fill puts the real values back.
 func Fill(text string, tokens []Token) string {
+	values := make(map[string]string, len(tokens))
+	for _, t := range tokens {
+		values[t.Placeholder()] = t.Value
+	}
 	return Placeholder.ReplaceAllStringFunc(text, func(placeholder string) string {
-		for _, t := range tokens {
-			if t.Placeholder() == placeholder {
-				return t.Value
-			}
+		if value, ok := values[placeholder]; ok {
+			return value
 		}
 		return placeholder
 	})
@@ -157,44 +164,11 @@ func Equal(a, b Token) bool {
 	return a.Kind == b.Kind && canonical(a.Kind, a.Value) == canonical(b.Kind, b.Value)
 }
 
-// A number or a multiplier next to an amount: the amount may be only a part of
-// what was meant, as in "1234 500 TL" or "iki bin 500 TL".
-var (
-	partBefore = regexp.MustCompile(`(?:\d+(?:[.,]\d+)*(?i: ?` + shortMultiplier + `)?|(?:\d+ ?|^|[^\p{L}])(?i:` + longMultiplier + `))[\s_.,'/:*-]?$|(?:^|[^\d.,])\d{1,3}[.,] $`)
-	partAfter  = regexp.MustCompile(`^ ?(?:\d+(?:[.,]\d+)*|(?i:` + longMultiplier + `|` + shortMultiplier + `)(?:[^\p{L}]|$))`)
-	thousands  = regexp.MustCompile(`^\d{3}(?:\D|$)`)
-)
-
-// UnclearAmounts returns the amounts in lira that may have been read only in
-// part, as written in the text and with what stands next to them.
-func (m Masked) UnclearAmounts() []string {
-	var unclear []string
-	for _, t := range m.Tokens {
-		before, after, ok := strings.Cut(m.Text, t.Placeholder())
-		if !ok || t.Kind != Amount {
-			continue
-		}
-		left, right := newPlainText(before), newPlainText(after)
-		start, end := len(before), 0
-		// "3. 500 TL" can be 3500, but "2026. 500 TL" and "3. 50 TL" cannot.
-		if at := partBefore.FindStringIndex(left.text); at != nil &&
-			(!strings.HasSuffix(left.text, ". ") && !strings.HasSuffix(left.text, ", ") || thousands.MatchString(Plain(t.Value))) {
-			start, _ = left.original(at[0], at[1])
-		}
-		if at := partAfter.FindStringIndex(right.text); at != nil {
-			_, end = right.original(at[0], at[1])
-		}
-		if start < len(before) || end > 0 {
-			unclear = append(unclear, strings.Trim(before[start:]+t.Value+after[:end], " \n,;:()"))
-		}
-	}
-	return unclear
-}
-
 func canonical(kind Kind, value string) string {
 	value = Plain(value)
 	switch kind {
 	case Discount:
+		value = rangeSign.ReplaceAllString(value, "-")
 		// A range keeps its dash, so 20-30% is not 2030%.
 		return strings.Map(func(r rune) rune {
 			switch {
@@ -234,6 +208,7 @@ var (
 	termParts   = regexp.MustCompile(`(` + quantity + `)(` + half + `)(` + multipliers + `)?`)
 	multiplier  = regexp.MustCompile(`(?i)` + longMultiplier + `|` + shortMultiplier)
 
+	rangeSign    = regexp.MustCompile(between)
 	errNotAmount = errors.New("not a single amount")
 )
 
@@ -253,7 +228,7 @@ func ParseLira(value string) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		minor, err := parseNumber(part[1], factor)
+		minor, err := parseNumber(part[1], factor, part[3] != "")
 		if err != nil {
 			return 0, err
 		}
@@ -293,19 +268,32 @@ func parseMultipliers(words string) (int64, error) {
 	return factor, nil
 }
 
-// parseNumber returns a number such as "1.500,50" times the factor.
-func parseNumber(whole string, factor int64) (int64, error) {
+var groups = regexp.MustCompile(`^[1-9]\d{0,2}(?:\.\d{3})+$|^[1-9]\d{0,2}(?:,\d{3})+$`)
+
+// parseNumber returns a number such as "1.500,50" times the factor. If it can be
+// read in two ways, such as "0,500" or "1,250 milyon", it is an error.
+func parseNumber(whole string, factor int64, multiplied bool) (int64, error) {
 	whole, fraction := strings.NewReplacer(" ", "", "'", "").Replace(whole), ""
-	// The last separator starts the decimals, unless it groups thousands.
-	if i := strings.LastIndexAny(whole, ".,"); i >= 0 {
-		repeated := strings.Count(whole, whole[i:i+1]) > 1
-		mixed := strings.ContainsAny(whole[:i], ".,") && !repeated
-		if mixed || (!repeated && len(whole)-i-1 != 3) {
-			whole, fraction = whole[:i], whole[i+1:]
+	single := strings.Count(whole, ".")+strings.Count(whole, ",") == 1
+	switch i := strings.LastIndexAny(whole, ".,"); {
+	case i < 0:
+	case groups.MatchString(whole):
+		if single && multiplied {
+			return 0, errNotAmount
+		}
+	default:
+		// The last separator starts the decimals, and the others group thousands.
+		separator := whole[i : i+1]
+		whole, fraction = whole[:i], whole[i+1:]
+		if strings.ContainsAny(whole, ".,") && !groups.MatchString(whole) || strings.Contains(whole, separator) {
+			return 0, errNotAmount
+		}
+		if len(fraction) > 2 && !multiplied || len(fraction) == 3 || len(fraction) > 6 {
+			return 0, errNotAmount
 		}
 	}
 	units, err := strconv.ParseInt(onlyDigits(whole), 10, 64)
-	if err != nil || units > maxMinor/factor || len(fraction) > 6 {
+	if err != nil || units > maxMinor/factor {
 		return 0, errNotAmount
 	}
 	minor := units * factor

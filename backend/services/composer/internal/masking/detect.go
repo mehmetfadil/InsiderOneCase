@@ -47,12 +47,20 @@ const (
 	liraSign = `(?:₺|(?i:TL)|\bTRY)`
 	between  = `(?:\s?-\s?| (?i:ile|ila) )`
 
+	// What shows that a number after a dash belongs to a range, unlike in
+	// "%20 - 30 Ağustos'a kadar".
+	rangeEnd      = `(?: ?(?i:aras|indirim|discount|off\b)|[.,;:!?)](?:\D|$)|\n|$)`
+	percentEnd    = `%?\d{1,2}(?:[.,]\d)?`
+	thousandsOnly = `(?:\d{1,3}(?:[.,]\d{3})+|\d{3,})`
+
 	foreignSign = `(?:[$€£¥₽]|(?i:USD|EUR|GBP|CHF))`
 	foreign     = `(?:[$€£¥₽]|(?i:(?:amerikan |abd )?(?:(?:USD|EUR|GBP|CHF|dollars?|euros?|euroluk|pounds?|yen)\b|` +
 		`dolar\p{L}*|avro\p{L}*|sterlin\p{L}*|rubl[ei]\p{L}*|riyal\p{L}*|dirham\p{L}*|dinar\p{L}*|manat\p{L}*)))`
 
 	upper    = `A-ZÇĞİÖŞÜ`
 	codeWord = `(?i:kodunu|koduyla|kodlu|kodu|kod|kuponu|kupon|coupon|code)`
+
+	domain = `[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.(?:com|net|org|io|co|tr|app|shop|store|info|biz|me|ly|link)\b`
 
 	// What people put between the parts of a phone or card number.
 	gap   = `[\s./()_-]{0,3}`
@@ -65,7 +73,9 @@ func afterSign(sign string) string {
 	sign += `\s?`
 	const suffix = `(?:'?(?i:l[iİıuü]k|[dt][ea]n?|y?[ea]|[iİıuü]n?))?`
 	const long = quantity + `(?i:(?: ?` + longMultiplier + `)+|k|mn|m|bn)`
-	return `(` + sign + `(?:` + long + ` ?)+` + long + `)` + suffix + `(?:[^\p{L}\d]|$)` +
+	return `(` + sign + quantity + `-` + number + `)(?:\D|$)` +
+		`|(` + sign + quantity + between + thousandsOnly + `)` + rangeEnd +
+		`|(` + sign + `(?:` + long + ` ?)+` + long + `)` + suffix + `(?:[^\p{L}\d]|$)` +
 		`|(` + sign + long + ` ?\d{3})(?:[^\p{L}\d]|$)` +
 		`|(` + sign + long + `)` + suffix + `(?:[^\p{L}\d]|$)` +
 		`|(` + sign + quantity + `)(?:\D|$)` +
@@ -85,9 +95,11 @@ var detectors = []struct {
 	expr   *regexp.Regexp
 	accept func(value string) bool
 }{
-	{kind: Link, expr: regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s'"<>()]+`)},
+	// A code or link can contain any other value, so these two come first.
+	{kind: Coupon, expr: regexp.MustCompile(codeWord + `\s*[:=]?\s*["']([^"'\s]{3,40})["']`), accept: isCode},
+	{kind: Link, expr: regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s'"<>()` + taken + `]+|` + domain + `(?::\d+)?[/?#][^\s'"<>()` + taken + `]*`)},
 	{kind: Email, expr: regexp.MustCompile(`[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+`)},
-	{kind: Link, expr: regexp.MustCompile(`(?i)[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.(?:com|net|org|io|co|tr|app|shop|store|info|biz|me|ly|link)\b(?:/[^\s'"<>()]*)?`)},
+	{kind: Link, expr: regexp.MustCompile(`(?i)` + domain)},
 	// A Turkish IBAN, also with a digit too few, or without its letters.
 	{kind: IBAN, expr: regexp.MustCompile(`(?i:TR)` + gap + `\d(?:[ .-]?\d){21,23}|\d{2}(?:[ .-]?\d{4}){5}[ .-]?\d{2}`)},
 	{kind: IBAN, expr: regexp.MustCompile(`[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){2,7}(?: ?[A-Z\d]{1,3})?`), accept: isIBAN},
@@ -102,16 +114,16 @@ var detectors = []struct {
 	{kind: Card, expr: regexp.MustCompile(`\d{4}(?:[ ./-]{0,3}\d{4}){3}|\d{4}[ .-]{1,3}\d{6}[ .-]{1,3}\d{5}|\d{13,19}`)},
 	{kind: NationalID, expr: regexp.MustCompile(`[1-9]\d{10}|[1-9]\d{2}[ .-]\d{3}[ .-]\d{3}[ .-]\d{2}`)},
 	// In this order, so that "3 %20" is %20 and "20% 3" is 20%.
+	{kind: Discount, expr: regexp.MustCompile(`((?:% ?|(?i:y[üu]zde) ?)` + number + between + percentEnd + `)` + rangeEnd)},
 	{kind: Discount, expr: regexp.MustCompile(`%` + number + `(?:-%?` + number + `)?`)},
 	{kind: Discount, expr: regexp.MustCompile(`(?:` + number + `-)?` + number + `\s?%`)},
 	{kind: Discount, expr: regexp.MustCompile(`%\s` + number + `|(?i:y[üu]zde)\s?` + number + `(?:-` + number + `)?|(?:` + number + `-)?` + number + `[\s-]?(?i:percent|per cent|pct\b)`)},
-	{kind: Amount, expr: regexp.MustCompile(`(?:` + money + between + `)?` + money + `[\s-]?` + lira)},
+	{kind: Amount, expr: regexp.MustCompile(`(?:₺ ?)?(?:` + money + between + `)?` + money + `[\s-]?` + lira)},
 	{kind: Amount, expr: regexp.MustCompile(afterSign(liraSign))},
 	{kind: Foreign, expr: regexp.MustCompile(money + `[\s-]?` + foreign)},
 	{kind: Foreign, expr: regexp.MustCompile(afterSign(foreignSign))},
-	// A code after its name, quoted or in capitals, before its name, and on its own
+	// A code in capitals after its name, before its name, and on its own
 	// if it mixes capitals and digits.
-	{kind: Coupon, expr: regexp.MustCompile(codeWord + `\s*[:=]?\s*["']([^"'\s]{3,40})["']`), accept: isCode},
 	{kind: Coupon, expr: regexp.MustCompile(codeWord + `(?:\s*[:=]\s*|\s+)([` + upper + `\d][` + upper + `\d_-]{2,39})`), accept: isCode},
 	{kind: Coupon, expr: regexp.MustCompile(`([` + upper + `\d][` + upper + `\d_-]{2,39})["']?\s+` + codeWord), accept: isCode},
 	{kind: Coupon, expr: regexp.MustCompile(`[` + upper + `][` + upper + `_-]*\d[` + upper + `\d_-]*`), accept: func(value string) bool {
@@ -184,7 +196,7 @@ func detect(text string) []span {
 			if d.kind == Link || d.kind == Coupon {
 				s.end = s.start + len(strings.TrimRight(left[s.start:s.end], ".,;:!?-_"))
 			}
-			if s.end <= s.start || !separate(plain.text, s) || (d.accept != nil && !d.accept(left[s.start:s.end])) {
+			if s.end <= s.start || strings.Contains(left[s.start:s.end], taken) || !separate(plain.text, s) || (d.accept != nil && !d.accept(left[s.start:s.end])) {
 				// A value can still begin inside of it.
 				_, size := utf8.DecodeRuneInString(left[from+match[0]:])
 				from += match[0] + size
@@ -196,11 +208,19 @@ func detect(text string) []span {
 		}
 	}
 	slices.SortFunc(found, func(a, b span) int { return a.start - b.start })
-	for i, s := range found {
-		found[i].start, found[i].end = plain.original(s.start, s.end)
+	// Two values can share a character of the original text, such as a sign with an
+	// accent. It belongs to the first one.
+	spans, last := found[:0], 0
+	for _, s := range found {
+		s.start, s.end = plain.original(s.start, s.end)
+		if s.start = max(s.start, last); s.start < s.end {
+			spans, last = append(spans, s), s.end
+		}
 	}
-	return found
+	return spans
 }
+
+var severalNumbers = regexp.MustCompile(`^` + number + `\D+\d`)
 
 // separate reports whether a match is not just a part of a longer number or word.
 func separate(text string, s span) bool {
@@ -213,7 +233,11 @@ func separate(text string, s span) bool {
 	}
 	switch s.kind {
 	case Discount, Amount, Foreign:
-		return true // "500 TLlik" still contains an amount
+		// "500 TLlik" still contains an amount, but the 20 of "YAZ20 500 TL" is not
+		// a part of it.
+		return !unicode.IsLetter(before) || !severalNumbers.MatchString(text[s.start:s.end])
+	case Link:
+		return before != '@' && !unicode.IsLetter(before) && !unicode.IsLetter(after)
 	case Phone, Card, NationalID, IBAN:
 		return !unicode.IsUpper(before) && !unicode.IsUpper(after) // "tel0532...", "...67den"
 	default:

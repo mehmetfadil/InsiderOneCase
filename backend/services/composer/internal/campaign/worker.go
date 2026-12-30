@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -96,12 +97,7 @@ func (w *Worker) process(parent context.Context, c *Campaign) {
 	defer cancel()
 	go w.keepLease(ctx, cancel, c.ID, t)
 
-	var err error
-	if t.Kind == Brief {
-		err = w.brief(ctx, cancel, c)
-	} else {
-		err = w.followUp(ctx, cancel, c)
-	}
+	err := w.attempt(ctx, cancel, c)
 	if err != nil && parent.Err() != nil {
 		// Shutting down: another worker can start again at once.
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
@@ -128,6 +124,22 @@ func (w *Worker) process(parent context.Context, c *Campaign) {
 	if err != nil && !errors.Is(err, errLeaseLost) {
 		log.Error("an attempt could not be finished", "error", safeError(err))
 	}
+}
+
+// attempt turns a panic into a failed attempt, so that one brief cannot stop the
+// service.
+func (w *Worker) attempt(ctx context.Context, cancel func(), c *Campaign) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			// The value of a panic can contain a part of a text.
+			slog.Error("an attempt panicked", "campaign_id", c.ID, "turn_id", c.last().ID, "type", fmt.Sprintf("%T", value), "stack", string(debug.Stack()))
+			err = llm.InvalidAnswer("An unexpected error interrupted the attempt.")
+		}
+	}()
+	if c.last().Kind == Brief {
+		return w.brief(ctx, cancel, c)
+	}
+	return w.followUp(ctx, cancel, c)
 }
 
 func (w *Worker) keepLease(ctx context.Context, cancel func(), campaignID int64, t *Turn) {

@@ -210,6 +210,30 @@ func TestRetries(t *testing.T) {
 	}
 }
 
+func TestPanicIsAFailedAttempt(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+
+	f := setup(t, func(_ context.Context, call int, _ llm.Request) error {
+		if call != 2 {
+			panic("secret " + testBrief)
+		}
+		return nil
+	})
+	stop := f.start(fast)
+	c := f.settled(f.must(f.create(ctx, testBrief)).ID)
+	stop()
+	// One failed attempt for the audience, six for the messages.
+	if problem := c.last().Problem; c.Status != Stopped || problem == nil || problem.Kind != drafting.NoValidAnswer || f.model.calls() != 8 {
+		t.Errorf("%s, %+v after %d calls", c.Status, problem, f.model.calls())
+	}
+	if text := logs.String(); !strings.Contains(text, "panicked") || strings.Contains(text, "secret") || strings.Contains(text, "20% off") {
+		t.Errorf("logs: %s", text)
+	}
+}
+
 func TestGivingUpAndTryingAgain(t *testing.T) {
 	f := setup(t, unavailable)
 	f.start(fast)
