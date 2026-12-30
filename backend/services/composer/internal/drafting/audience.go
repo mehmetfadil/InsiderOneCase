@@ -34,7 +34,9 @@ type segmentAnswer struct {
 	} `json:"conditions"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
-	Tokens                  []struct {
+	// Counts and amounts for which the brief does not say "at least", "exactly" and so on.
+	ConditionsWithoutComparison []string `json:"conditions_without_comparison"`
+	Tokens                      []struct {
 		Token string       `json:"token"`
 		Role  masking.Role `json:"role"`
 	} `json:"tokens"`
@@ -70,7 +72,8 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil {
+	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil ||
+		answer.ConditionsWithoutComparison == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
 	var err error
@@ -95,19 +98,12 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
-	switch {
-	case len(unsupported) > 0:
-		problem := unsupportedConditions(unsupported)
-		if len(withoutPeriod) > 0 {
-			problem.Message += " A period is also missing for: " + strings.Join(withoutPeriod, "; ") + "."
-		}
+	withoutComparison, err := quotes(answer.ConditionsWithoutComparison, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	if problem := audienceProblem(unsupported, withoutPeriod, withoutComparison); problem != nil {
 		return result, problem
-	case len(withoutPeriod) > 0:
-		return result, &Problem{
-			Kind:       MissingPeriod,
-			Message:    `The brief does not say for which period. Add one to it, for example "in the last 30 days".`,
-			Conditions: withoutPeriod,
-		}
 	}
 
 	// The model has to say what no conditions means. It never means everyone by itself.
@@ -161,6 +157,38 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 		return result, llm.InvalidAnswer("The answer had an audience that is not valid.")
 	}
 	return result, nil
+}
+
+// audienceProblem is about everything that keeps the audience from being
+// selected. The first kind that applies names the problem, and the message
+// mentions the others, so that the marketer can fix all of them at once.
+func audienceProblem(unsupported, withoutPeriod, withoutComparison []string) *Problem {
+	var result *Problem
+	for _, found := range []struct {
+		problem *Problem
+		also    string
+	}{
+		{unsupportedConditions(unsupported), ""},
+		{&Problem{
+			Kind:       MissingPeriod,
+			Message:    `The brief does not say for which period. Add one to it, for example "in the last 30 days".`,
+			Conditions: withoutPeriod,
+		}, "A period is also missing for: "},
+		{&Problem{
+			Kind:       MissingComparison,
+			Message:    `The brief gives a number but does not say how to compare it. Write "at least" or "exactly" before it, whichever you mean.`,
+			Conditions: withoutComparison,
+		}, `"At least" or "exactly" is also missing for: `},
+	} {
+		switch {
+		case len(found.problem.Conditions) == 0:
+		case result == nil:
+			result = found.problem
+		default:
+			result.Message += " " + found.also + strings.Join(found.problem.Conditions, "; ") + "."
+		}
+	}
+	return result
 }
 
 func unsupportedConditions(conditions []string) *Problem {

@@ -57,7 +57,12 @@ func segmentJSON(audience, conditions, unsupported, tokens string) string {
 
 func segmentJSONWithoutPeriod(audience, conditions, unsupported, withoutPeriod, tokens string) string {
 	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
-		`],"unsupported_conditions":[` + unsupported + `],"conditions_without_period":[` + withoutPeriod + `],"tokens":[` + tokens + `]}`
+		`],"unsupported_conditions":[` + unsupported + `],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"tokens":[` + tokens + `]}`
+}
+
+// reporting fills one of the empty lists of an answer.
+func reporting(answer, list, quote string) string {
+	return strings.Replace(answer, `"`+list+`":[]`, `"`+list+`":["`+quote+`"]`, 1)
 }
 
 const ankara = `{"type":"city","cities":["Ankara"]}`
@@ -91,6 +96,8 @@ func TestReadAudience(t *testing.T) {
 		{"no period", plain, segmentJSONWithoutPeriod("conditions", ankara, "", `"has a cart"`, ""), MissingPeriod},
 		{"no period and nothing else", plain, segmentJSONWithoutPeriod("missing", "", "", `"has a cart"`, ""), MissingPeriod},
 		{"no report about unsupported conditions", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"unsupported_conditions":[],`, "", 1), "invalid"},
+		{"no comparison", plain, reporting(segmentJSON("conditions", ankara, "", ""), "conditions_without_comparison", "3 purchases"), MissingComparison},
+		{"no report about comparisons", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"conditions_without_comparison":[],`, "", 1), "invalid"},
 		{"no report about periods", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"conditions_without_period":[]`, `"conditions_without_period":null`, 1), "invalid"},
 		{"token without a role", offer, segmentJSON("conditions", ankara, "", ""), "invalid"},
 		{"unknown token", plain, segmentJSON("conditions", ankara, "", `{"token":"{{discount_7}}","role":"offer"}`), "invalid"},
@@ -157,6 +164,17 @@ func TestMissingPeriodSaysWhatToAdd(t *testing.T) {
 	// One kind fits, but neither problem may stay hidden.
 	if p := read(`"like shoes"`); p.Kind != UnsupportedCondition || p.Conditions[0] != "like shoes" || !strings.Contains(p.Message, "has something in the cart") {
 		t.Errorf("got %+v", p)
+	}
+}
+
+func TestProblemsAreReportedTogether(t *testing.T) {
+	answer := reporting(segmentJSON("missing", "", "", ""), "conditions_without_period", "has a cart")
+	answer = reporting(answer, "conditions_without_comparison", "spent {{amount_1}}")
+	_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("Who has a cart and spent 500 TL"))
+	var problem *Problem
+	if !errors.As(err, &problem) || problem.Kind != MissingPeriod || problem.CanRetry || len(problem.Conditions) != 1 ||
+		!strings.Contains(problem.Message, "missing for: spent 500 TL.") {
+		t.Errorf("got %+v, %v", problem, err)
 	}
 }
 

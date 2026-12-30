@@ -39,6 +39,7 @@ const (
 	UnsupportedCondition = "unsupported_condition"
 	UnsupportedCurrency  = "unsupported_currency"
 	MissingPeriod        = "missing_period"
+	MissingComparison    = "missing_comparison"
 	MissingAudience      = "missing_audience"
 	RefusedByModel       = "refused"
 	NoValidAnswer        = "invalid_answer"

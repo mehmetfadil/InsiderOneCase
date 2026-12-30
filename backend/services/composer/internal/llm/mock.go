@@ -217,6 +217,7 @@ type mockSegmentAnswer struct {
 	Conditions   []mockCondition `json:"conditions"`
 	Unsupported  []string        `json:"unsupported_conditions"`
 	NoPeriod     []string        `json:"conditions_without_period"`
+	NoComparison []string        `json:"conditions_without_comparison"`
 	Tokens       []mockRole      `json:"tokens"`
 }
 
@@ -237,7 +238,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(in.Brief)
 	answer := mockSegmentAnswer{
 		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
-		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, Tokens: []mockRole{},
+		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, NoComparison: []string{}, Tokens: []mockRole{},
 	}
 	runes, folded := []rune(campaign), string(fold(campaign))
 	if !mockCampaign.MatchString(folded) {
@@ -284,12 +285,16 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	// Without a comparison the brief does not say what the number means, and a
 	// count or total within a period is not supported.
 	compare := func(condition mockCondition, expr *regexp.Regexp) {
-		if condition.Comparison == "" || (days != 0 && !periodUsed) {
-			at := expr.FindStringIndex(folded)
-			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]]))
-			return
+		at := expr.FindStringIndex(folded)
+		quote := string(runes[at[0]:at[1]])
+		switch {
+		case days != 0 && !periodUsed:
+			answer.Unsupported = append(answer.Unsupported, quote)
+		case condition.Comparison == "":
+			answer.NoComparison = append(answer.NoComparison, quote)
+		default:
+			answer.Conditions = append(answer.Conditions, condition)
 		}
-		answer.Conditions = append(answer.Conditions, condition)
 	}
 	if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
 		recent("not_purchased", noBuy)

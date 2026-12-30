@@ -225,12 +225,12 @@ var Cases = []Case{
 	{
 		Name:    "number without a comparison",
 		Brief:   "Offer 10% off to customers with 3 purchases.",
-		Problem: drafting.UnsupportedCondition, Names: "3 purchases",
+		Problem: drafting.MissingComparison, Names: "3 purchases",
 	},
 	{
 		Name:    "amount without a comparison, in Turkish",
 		Brief:   "500 TL harcayan müşterilere %10 indirim gönder.",
-		Problem: drafting.UnsupportedCondition, Names: "500 TL",
+		Problem: drafting.MissingComparison, Names: "500 TL",
 	},
 	{
 		Name:    "cart without a period",
