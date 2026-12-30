@@ -4,6 +4,7 @@ package events
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -17,9 +18,39 @@ const (
 	// MessageApprovedKey is the routing key of MessageApproved events.
 	MessageApprovedKey = "message.approved"
 
+	// DeliveryExchange receives every event that delivery publishes.
+	DeliveryExchange = "delivery.events"
+	// MessageStatusKey is the routing key of MessageStatus events.
+	MessageStatusKey = "message.status"
+
 	ChannelSMS   = "sms"
 	ChannelEmail = "email"
 )
+
+// The final statuses of a message.
+const (
+	StatusSent    = "sent"
+	StatusFailed  = "failed"
+	StatusSkipped = "skipped"
+)
+
+// Why a message was not sent. The browser gets these codes as they are.
+const (
+	// For StatusFailed.
+	ReasonRetriesExhausted = "retries_exhausted"
+	ReasonPermanentError   = "permanent_error"
+	ReasonOutcomeUnknown   = "outcome_unknown"
+	ReasonTimeLimitReached = "time_limit_reached"
+	ReasonInvalidMessage   = "invalid_message"
+
+	// For StatusSkipped.
+	ReasonConsentWithdrawn = "consent_withdrawn"
+	// An earlier attempt may have reached the user before the consent was withdrawn.
+	ReasonConsentWithdrawnOutcomeUnknown = "consent_withdrawn_outcome_unknown"
+	ReasonNoConsentRecord                = "no_consent_record"
+)
+
+var reasonCode = regexp.MustCompile(`^[a-z_]+$`)
 
 // ConsentChanged carries the full state of one user's consent for one channel.
 // Version grows by 1 with every change, so only a greater one is newer.
@@ -71,6 +102,40 @@ func ParseMessageApproved(body []byte) (MessageApproved, error) {
 	// PostgreSQL cannot store this character, so retrying would never succeed.
 	if strings.ContainsRune(e.Recipient+e.Subject+e.Body, 0) {
 		return MessageApproved{}, errors.New("text contains a null character")
+	}
+	return e, nil
+}
+
+// MessageStatus says that a message has reached a final status. It carries no
+// personal data. Version grows by 1 with every status change of the message, so
+// only a greater one is newer.
+type MessageStatus struct {
+	MessageID  int64  `json:"message_id"`
+	CampaignID int64  `json:"campaign_id"`
+	Channel    string `json:"channel"`
+	Status     string `json:"status"`
+	// Reason is a code, and empty for a sent message.
+	Reason  string `json:"reason"`
+	Version int64  `json:"version"`
+}
+
+// ParseMessageStatus decodes and validates a MessageStatus event. It accepts
+// unknown reason codes, so that delivery can add one without breaking tracking.
+func ParseMessageStatus(body []byte) (MessageStatus, error) {
+	var e MessageStatus
+	if err := json.Unmarshal(body, &e); err != nil {
+		return MessageStatus{}, err
+	}
+	validReason := reasonCode.MatchString(e.Reason)
+	switch e.Status {
+	case StatusSent:
+		validReason = e.Reason == ""
+	case StatusFailed, StatusSkipped:
+	default:
+		return MessageStatus{}, errors.New("unknown status")
+	}
+	if e.MessageID < 1 || e.CampaignID < 1 || !ValidChannel(e.Channel) || !validReason || e.Version < 1 {
+		return MessageStatus{}, errors.New("missing or invalid field")
 	}
 	return e, nil
 }

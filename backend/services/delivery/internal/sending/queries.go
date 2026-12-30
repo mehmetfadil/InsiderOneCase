@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 )
 
 // message is a due message that this replica has taken, with its send slot.
@@ -101,6 +103,15 @@ type result struct {
 	Pause *time.Duration
 }
 
+// saveEventsSQL ends a statement whose CTE "changed" updated messages. It saves an
+// event for each message that is finished, so that status and event cannot differ
+// and the event costs no additional round trip.
+const saveEventsSQL = `
+		INSERT INTO outbox (routing_key, payload)
+		SELECT '` + events.MessageStatusKey + `', jsonb_build_object('message_id', id, 'campaign_id', campaign_id,
+			'channel', channel, 'status', status, 'reason', reason, 'version', status_version)
+		FROM changed WHERE status <> 'pending'`
+
 // record stores the result unless another replica has taken the message since.
 func (s *Sender) record(m message, r result) error {
 	// Not the caller's context: a result must be stored during a shutdown too.
@@ -117,12 +128,14 @@ func (s *Sender) record(m message, r result) error {
 			UPDATE channels
 			SET paused_until = greatest(paused_until, clock_timestamp() + $9::interval), pauses = pauses + 1
 			WHERE channel = $10 AND $9::interval IS NOT NULL
-		)
-		UPDATE messages
-		SET status = coalesce(nullif($3, ''), status), reason = $4, attempts = $5, outcome_unknown = $6,
-			first_attempt_at = CASE WHEN $11 THEN $12 ELSE first_attempt_at END,
-			next_attempt_at = least(clock_timestamp() + $7::interval, first_attempt_at + $8::interval)
-		WHERE id = $1 AND claim = $2 AND status = 'pending'`,
+		), changed AS (
+			UPDATE messages
+			SET status = coalesce(nullif($3, ''), status), status_version = status_version + ($3 <> '')::int, reason = $4, attempts = $5, outcome_unknown = $6,
+				first_attempt_at = CASE WHEN $11 THEN $12 ELSE first_attempt_at END,
+				next_attempt_at = least(clock_timestamp() + $7::interval, first_attempt_at + $8::interval)
+			WHERE id = $1 AND claim = $2 AND status = 'pending'
+			RETURNING id, campaign_id, channel, status, reason, status_version
+		)`+saveEventsSQL,
 		m.ID, m.Claim, r.Status, r.Reason, attempts, m.OutcomeUnknown || r.Unknown, r.RetryIn, s.maxAge,
 		r.Pause, m.Channel, r.NotSent, m.FirstAttemptAt)
 	return err
@@ -135,38 +148,45 @@ func (s *Sender) settle(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
 	if _, err := s.db.Exec(ctx, `
-		UPDATE messages
-		SET status = 'failed', reason = CASE
-			WHEN outcome_unknown THEN $3
-			WHEN attempts >= $1 THEN $4
-			ELSE $5 END
-		WHERE id IN (
-			SELECT id FROM messages
-			WHERE status = 'pending' AND next_attempt_at <= now()
-				AND (attempts >= $1 OR first_attempt_at <= now() - $2::interval)
-			LIMIT 1000
-			FOR UPDATE SKIP LOCKED)`,
-		s.maxAttempts(), s.maxAge, reasonUnknown, reasonAttempts, reasonTime); err != nil {
+		WITH changed AS (
+			UPDATE messages
+			SET status = 'failed', status_version = status_version + 1, reason = CASE
+				WHEN outcome_unknown THEN $3
+				WHEN attempts >= $1 THEN $4
+				ELSE $5 END
+			WHERE id IN (
+				SELECT id FROM messages
+				WHERE status = 'pending' AND next_attempt_at <= now()
+					AND (attempts >= $1 OR first_attempt_at <= now() - $2::interval)
+				LIMIT 1000
+				FOR UPDATE SKIP LOCKED)
+			RETURNING id, campaign_id, channel, status, reason, status_version
+		)`+saveEventsSQL,
+		s.maxAttempts(), s.maxAge, events.ReasonOutcomeUnknown, events.ReasonRetriesExhausted, events.ReasonTimeLimitReached); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(ctx, `
-		UPDATE messages m
-		SET consent_checks = consent_checks + 1, next_attempt_at = now() + $2::interval,
-			status = CASE WHEN due.missing AND consent_checks + 1 < $1 THEN 'pending' ELSE 'skipped' END,
-			reason = CASE
-				WHEN NOT due.missing AND outcome_unknown THEN $5
-				WHEN NOT due.missing THEN $3
-				WHEN consent_checks + 1 < $1 THEN ''
-				ELSE $4 END
-		FROM (
-			SELECT m.id, c.granted IS NULL AS missing
+		WITH due AS (
+			SELECT m.id, c.granted IS NULL AND consent_checks + 1 < $1 AS check_again, c.granted IS NULL AS missing
 			FROM messages m LEFT JOIN consents c USING (user_id, channel)
 			WHERE m.status = 'pending' AND m.next_attempt_at <= now() AND c.granted IS NOT TRUE
 			LIMIT 1000
 			FOR UPDATE OF m SKIP LOCKED
-		) due
-		WHERE m.id = due.id`,
-		consentChecks, s.consentWait, reasonNoConsent, reasonNoRecord, reasonNoConsentUnknown)
+		), changed AS (
+			UPDATE messages m
+			SET consent_checks = consent_checks + 1, next_attempt_at = now() + $2::interval,
+				status = CASE WHEN check_again THEN 'pending' ELSE 'skipped' END,
+				status_version = status_version + (NOT check_again)::int,
+				reason = CASE
+					WHEN check_again THEN ''
+					WHEN missing THEN $4
+					WHEN outcome_unknown THEN $5
+					ELSE $3 END
+			FROM due
+			WHERE m.id = due.id
+			RETURNING m.id, campaign_id, channel, status, reason, status_version
+		)`+saveEventsSQL,
+		consentChecks, s.consentWait, events.ReasonConsentWithdrawn, events.ReasonNoConsentRecord, events.ReasonConsentWithdrawnOutcomeUnknown)
 	return err
 }
 

@@ -54,17 +54,6 @@ const (
 
 	consentChecks = 3
 
-	statusSent   = "sent"
-	statusFailed = "failed"
-
-	reasonNoConsent = "no consent"
-	// An earlier attempt may have reached the user before the consent was withdrawn.
-	reasonNoConsentUnknown = "no consent, earlier attempt outcome unknown"
-	reasonNoRecord         = "no consent record"
-	reasonUnknown          = "outcome unknown"
-	reasonAttempts         = "all attempts failed"
-	reasonTime             = "time limit reached"
-
 	defaultRetryAfter = 5 * time.Second
 	maxRetryAfter     = 24 * time.Hour
 )
@@ -210,7 +199,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	body, err := json.Marshal(map[string]string{
 		"channel": m.Channel, "recipient": m.Recipient, "subject": m.Subject, "body": m.Body})
 	if err != nil {
-		return result{Status: statusFailed, Reason: "invalid message"}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
 	}
 	// Waiting for a connection must not delay the request past its slot. A connection
 	// that comes later is kept for the next message.
@@ -225,7 +214,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 	}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
 	if err != nil {
-		return result{Status: statusFailed, Reason: "invalid message"}
+		return result{Status: events.StatusFailed, Reason: events.ReasonInvalidMessage}
 	}
 	// With an idempotency key, Go would repeat a failed request by itself, outside
 	// of the rate limit and the consent check. Without GetBody it cannot.
@@ -249,7 +238,7 @@ func (s *Sender) send(m message, slot time.Time) result {
 
 	switch code := resp.StatusCode; {
 	case code >= 200 && code < 300:
-		return result{Status: statusSent, Counted: true}
+		return result{Status: events.StatusSent, Counted: true}
 	case code == http.StatusTooManyRequests:
 		pause := retryAfter(resp.Header, time.Now())
 		slog.Warn("rate limited by the provider", "channel", m.Channel, "pause", pause.String())
@@ -257,7 +246,8 @@ func (s *Sender) send(m message, slot time.Time) result {
 	case code >= 500:
 		return retry
 	default:
-		return result{Status: statusFailed, Counted: true, Reason: fmt.Sprintf("rejected by the provider with HTTP %d", code)}
+		slog.Warn("message rejected by the provider", "id", m.ID, "http_status", code)
+		return result{Status: events.StatusFailed, Counted: true, Reason: events.ReasonPermanentError}
 	}
 }
 

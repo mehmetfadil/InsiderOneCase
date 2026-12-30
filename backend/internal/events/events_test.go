@@ -51,3 +51,30 @@ func TestParseMessageApproved(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMessageStatus(t *testing.T) {
+	for _, body := range []string{
+		`{"message_id":7,"campaign_id":1,"channel":"sms","status":"sent","reason":"","version":1}`,
+		`{"message_id":7,"campaign_id":1,"channel":"email","status":"failed","reason":"a_new_code","version":1}`,
+	} {
+		if e, err := ParseMessageStatus([]byte(body)); err != nil || e.MessageID != 7 || e.CampaignID != 1 || e.Version != 1 {
+			t.Errorf("got %+v, %v", e, err)
+		}
+	}
+
+	for name, body := range map[string]string{
+		"not JSON":             `status`,
+		"no message":           `{"campaign_id":1,"channel":"sms","status":"sent","version":1}`,
+		"no campaign":          `{"message_id":7,"channel":"sms","status":"sent","version":1}`,
+		"unknown channel":      `{"message_id":7,"campaign_id":1,"channel":"fax","status":"sent","version":1}`,
+		"unknown status":       `{"message_id":7,"campaign_id":1,"channel":"sms","status":"pending","version":1}`,
+		"no version":           `{"message_id":7,"campaign_id":1,"channel":"sms","status":"sent"}`,
+		"sent with a reason":   `{"message_id":7,"campaign_id":1,"channel":"sms","status":"sent","reason":"x","version":1}`,
+		"failed for no reason": `{"message_id":7,"campaign_id":1,"channel":"sms","status":"failed","version":1}`,
+		"reason is not a code": `{"message_id":7,"campaign_id":1,"channel":"sms","status":"failed","reason":"No \u0000","version":1}`,
+	} {
+		if _, err := ParseMessageStatus([]byte(body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -13,8 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/delivery/internal/consent"
@@ -57,6 +59,7 @@ func run(ctx context.Context) error {
 	defer broker.Close()
 	broker.Go("consent consumer", consent.Consumer(db))
 	broker.Go("message consumer", sending.Consumer(db))
+	broker.Go("outbox publisher", outbox.Publisher(db, events.DeliveryExchange))
 
 	// Stops before broker is closed, also when the HTTP server fails.
 	ctx, stop := context.WithCancel(ctx)
