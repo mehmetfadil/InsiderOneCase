@@ -37,12 +37,16 @@ Copy the comparison of the brief exactly, for a count as for an amount, and neve
 - at_most, with the value itself: "at most 500 TL", "up to 3", "en fazla 3", "500 TL ve altı".
 - exactly: "exactly 3", "tam 3".
 A number without any of these, such as "3 purchases" or "spent 500 TL", does not say which one is meant. Report it in conditions_without_comparison.
-For the cart and purchase conditions, copy the words of the brief that give the period into period, such as "in the last 30 days". Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30.
+For the cart and purchase conditions, copy the words of the brief that give the period into period, such as "in the last 30 days". Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30. It can stand anywhere, also at the end: "sepete ürün ekleyip almayanlara son 30 gün için" is added_to_cart 30 and not_purchased 30.
+A period of the audience without "last" or "son" also means the last days: "30 gün", "30 gün içinde", "30 days" and "within 30 days" are 30.
+Next to the cart, "almayan", "almamış", "almadı" and "didn't buy" are not_purchased, although they do not name what was not bought. People who abandoned their cart or left something in it ("sepetini terk eden", "sepette bırakan") are added_to_cart and not_purchased.
 "never", "hiç", "hiçbir" and "nothing at all" are the exception: next to a period for another action, they still mean no purchase ever. "added to cart in the last 30 days but never bought anything" and "son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar" are added_to_cart 30 and purchase_count exactly 0. Only if the period belongs to the purchase itself is it not_purchased with that period: "never bought anything in the last 30 days", "never ordered within 30 days", "son 30 günde hiç alışveriş yapmayanlar", "30 gündür hiç alışveriş yapmayanlar".
 
 unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a count or total within a period, a period that ended before today ("more than 30 days ago"), a region instead of cities, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
 
-conditions_without_period: every cart or purchase condition for which the brief gives no exact period, in the words of the brief, such as "has something in the cart" or "bought something". Leave it out of conditions. Never assume a period. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", is not the period of a condition. An exact period has a number, in digits or words, such as "last 30 days" or "son bir ay". Periods such as "last month", "geçen ay", "this week", "last couple of months", "since January" or "recently" are not exact.
+not_understood: every part about the audience that you do not understand or that can be read in two ways, in the words of the brief. Never leave out a part of the audience without reporting it here or in one of the other lists.
+
+conditions_without_period: every cart or purchase condition for which the brief gives no exact period, in the words of the brief, such as "has something in the cart" or "bought something". Leave it out of conditions. Never assume a period. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", "3 gün geçerli" or "30 gün iade", is not the period of a condition. If it is not clear whether a period belongs to the audience or to the offer, as in "almayanlara 30 gün %20 indirim", report it here with the words next to it. An exact period has a number, in digits or words, such as "last 30 days", "30 gün" or "son bir ay". Periods such as "last month", "geçen ay", "this week", "last couple of months", "since January" or "recently" are not exact.
 
 conditions_without_comparison: every number of purchases or total without a comparison, in the words of the brief. Leave it out of conditions. Never assume "at least" or "exactly".
 
@@ -125,6 +129,7 @@ var segmentSchema = json.RawMessage(`{
 			}, "required": ["type", "comparison", "amount"], "additionalProperties": false}
 		]}},
 		"unsupported_conditions": {"type": "array", "items": {"type": "string"}},
+		"not_understood": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_period": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_comparison": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_currency": {"type": "array", "items": {"type": "string"}},
@@ -133,7 +138,7 @@ var segmentSchema = json.RawMessage(`{
 			"role": {"type": "string", "enum": ["audience", "offer", "ignored"]}
 		}, "required": ["token", "role"], "additionalProperties": false}}
 	},
-	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "conditions_without_period", "conditions_without_comparison", "conditions_without_currency", "tokens"],
+	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "not_understood", "conditions_without_period", "conditions_without_comparison", "conditions_without_currency", "tokens"],
 	"additionalProperties": false
 }`)
 

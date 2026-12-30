@@ -37,6 +37,7 @@ type Problem struct {
 const (
 	UnsupportedBrief     = "unsupported_brief"
 	UnsupportedCondition = "unsupported_condition"
+	NotUnderstood        = "not_understood"
 	UnsupportedCurrency  = "unsupported_currency"
 	UnclearAmount        = "unclear_amount"
 	MissingPeriod        = "missing_period"

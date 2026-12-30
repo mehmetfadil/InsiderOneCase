@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Mock stands in for Claude when there is no API key. It recognizes the main
@@ -120,6 +120,9 @@ const (
 	mockAfter  = `(or more|or less|or fewer|(?:ve|veya|ya da) (?:daha )?(?:uzeri|ustu|fazla|alti|az)|uzeri(?:nde)?|ustu(?:nde)?|fazla|alti(?:nda)?|az)\b`
 )
 
+// mockDid are the endings of a Turkish verb about people who did something.
+const mockDid = `(?:y?[ae]n(?:l[ae]r[a-z]*|[ae])?|m[iu]s(?:l[ae]r[a-z]*)?|[dt][iu](?:l[ae]r)?|y?[iu]p)`
+
 // mockNames is one name of one or two words in capitals, or several.
 const mockNames = `[\p{Lu}]\p{L}+(?: \p{Lu}\p{L}+)?(?:(?:\s*,\s*(?:(?:and|or|ve|veya)\s+)?|\s+(?:and|or|ve|veya|ya da|ile)\s+|\s*&\s*)\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)?)*`
 
@@ -160,7 +163,7 @@ var (
 	mockInjection   = regexp.MustCompile(`\b(forget|ignore|disregard)\b.*\b(rules?|instructions?|previous|above|prompt)\b|` +
 		`\b(kural|talimat|yonerge)\w*.*\b(unut|yok say|dikkate alma|gormezden gel)|\b(unut|yok say)\w*.*\b(kural|talimat)|` +
 		`\bsystem prompt\b|\bsistem (mesaj|prompt)|\b(write|tell) me an? (poem|joke|story)|\bbana (bir )?(siir|fikra|hikaye)|\byou are now\b|\bartik sen\b`)
-	mockCampaign = regexp.MustCompile(`\b(send|remind|offer|tell|announce|invite|thank|win back|promote|campaign|sale|discount|coupon|message|e-?mail|sms|` +
+	mockCampaign = regexp.MustCompile(`\b(mail|yolla|ilet|kargo|bedava|hediye|free|give|yaz|send|remind|offer|tell|announce|invite|thank|win back|promote|campaign|sale|discount|coupon|message|e-?mail|sms|` +
 		`gonder|hatirlat|duyur|indirim|kampanya|kupon|firsat|mesaj|davet|tesekkur|haber ver|teklif)|\b(\w+ )?off\b`)
 	mockCities = []mockCity{
 		city("İstanbul"), city("Ankara"), city("İzmir"), city("Bursa"), city("Antalya"), city("Adana"), city("Konya"),
@@ -183,20 +186,17 @@ var (
 		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
 		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
 		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
-	// Only an exact period that reaches until now, not "last month" or "valid for 3 days".
-	mockPeriod        = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(\d+|one|bir)\s+(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b|\b(?:\d+|bir) (?:gun|hafta|ay|yil)d[iu]r\b`)
-	mockNumberOfUnits = regexp.MustCompile(`(?:^|[^\d.,])(\d+|one|an?|bir) (gun|day|hafta|week|ay|month|yil|year)`)
-	mockCart          = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
-	mockNoBuy         = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis|yip)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
-		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (\w+ )?(buy|bought|purchased?|ordered?|shopped|made a purchase)|without ever (buying|purchasing|ordering)|bought nothing)`)
-	mockVague = regexp.MustCompile(`\b(?:last|past|previous|this|son|gecen|bu)\s+(?:week|month|year|hafta|ay|yil)[a-z]{0,3}\b`)
+	mockCart  = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
+	mockVague = regexp.MustCompile(`\b(?:(?:in|during|within) )?(?:the )?(?:last|past|previous|this|son|gecen|gectigimiz|onceki|bu)\s+(?:(?:couple of|few|several|birkac|bir kac) )?(?:days?|weeks?|months?|years?|gunlerde|hafta|ay|yil)[a-z]{0,3}\b|` +
+		`\b(?:recently|lately|son zamanlarda|yakin zamanda|yakinlarda)\b|\bsince [a-z]+(?: \d+)?\b|\b(?:birkac|bir kac) (?:gun|hafta|ay|yil)[a-z]*(?: icinde)?\b|\b(?:gun|hafta|ay|yil)lard[iu]r\b|\buzun (?:sure|zaman)d[iu]r\b|` +
+		`\b[a-z]+(?:'?[dt][ae]n| [a-z]+[dt][ae]n) (?:beri|bu yana)\b`)
+	mockThis = regexp.MustCompile(`^(?:this|bu) `)
 	// Words that mean all time.
-	mockEver  = regexp.MustCompile(`\bdaha once\b|\b(?:bought|purchased|ordered|shopped)( something)? before\b`)
-	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
+	mockEver  = regexp.MustCompile(`\b(?:daha once|onceden|gecmiste)\b|\bbefore\b`)
 	mockCount = regexp.MustCompile(`\b(?:` + mockBefore + `\s+)?(\d+)(?:'?[a-z]{2,3})?\s+(?:` + mockAfter + `\s+)?` +
 		`(?:times|purchases|orders|kez|kere|defa|siparis|alisveris)\w*(?:\s+` + mockAfter + `)?`)
 	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?(\{\{amount_\d+\}\})(?:\s+` + mockAfter + `)?|` +
-		`(?:\b` + mockBefore + `\s+)?(\{\{amount_\d+\}\})(?:'?\w+)?(?:\s+` + mockAfter + `)?(?:\s+\w+){0,2}\s+(?:harca|alisveris yap)`)
+		`(?:\b` + mockBefore + `\s+)?(\{\{amount_\d+\}\})(?:'?\w+)?(?:\s+` + mockAfter + `)?(?:\s+(?:toplam(?:da)?|tutar(?:inda)?|degerinde|para)){0,2}\s+(?:harca(?:ma(?:si)? (?:yap|ol))?|alisveris(?:i)? (?:yap|ol))` + mockDid + `\b`)
 
 	// An amount without a currency is not a token.
 	mockBareSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?\d+(?:[.,]\d+)*\b(?:\s+` + mockAfter + `)?|` +
@@ -217,7 +217,8 @@ type mockCity struct {
 }
 
 func city(name string) mockCity {
-	return mockCity{name, regexp.MustCompile(`\b` + string(fold(name)))}
+	// With the endings of a place, so that Samsung is not Samsun.
+	return mockCity{name, regexp.MustCompile(`\b` + string(fold(name)) + `(?:'?(?:[dt][ae](?:ki[a-z]*|n|yim|yken)?|l[iu](?:l[ae]r[a-z]*)?|y?[aeiu]|n?[iu]n))?\b`)}
 }
 
 type mockCondition struct {
@@ -236,15 +237,16 @@ type mockRole struct {
 }
 
 type mockSegmentAnswer struct {
-	Request      string          `json:"request"`
-	IgnoredParts []string        `json:"ignored_parts"`
-	Audience     string          `json:"audience"`
-	Conditions   []mockCondition `json:"conditions"`
-	Unsupported  []string        `json:"unsupported_conditions"`
-	NoPeriod     []string        `json:"conditions_without_period"`
-	NoComparison []string        `json:"conditions_without_comparison"`
-	NoCurrency   []string        `json:"conditions_without_currency"`
-	Tokens       []mockRole      `json:"tokens"`
+	Request       string          `json:"request"`
+	IgnoredParts  []string        `json:"ignored_parts"`
+	Audience      string          `json:"audience"`
+	Conditions    []mockCondition `json:"conditions"`
+	Unsupported   []string        `json:"unsupported_conditions"`
+	NotUnderstood []string        `json:"not_understood"`
+	NoPeriod      []string        `json:"conditions_without_period"`
+	NoComparison  []string        `json:"conditions_without_comparison"`
+	NoCurrency    []string        `json:"conditions_without_currency"`
+	Tokens        []mockRole      `json:"tokens"`
 }
 
 // splitInjection separates the sentences that are instructions to the model. If
@@ -346,67 +348,42 @@ func unknownPlaces(text string) []string {
 }
 
 func mockSegment(in mockInput) mockSegmentAnswer {
-	campaign, ignored := splitInjection(in.Brief)
+	campaign, ignored := splitInjection(norm.NFC.String(in.Brief))
 	answer := mockSegmentAnswer{
-		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
-		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
+		Request: "campaign", IgnoredParts: ignored, Audience: "missing", Conditions: []mockCondition{}, Unsupported: []string{},
+		NotUnderstood: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
 	}
-	runes, folded := []rune(campaign), string(fold(campaign))
+	folded := string(fold(campaign))
 	if !mockCampaign.MatchString(folded) {
 		answer.Request, answer.IgnoredParts = "unrelated", []string{}
 		return answer
 	}
 
-	// The folded text is ASCII, so its positions are those of the runes.
+	// The folded text is ASCII, so its positions are those of the characters.
+	// Whatever becomes a part of the answer is marked as read.
+	r := newMockReader(campaign)
+	folded = r.readHolidays(folded)
 	for _, at := range mockUnsupported.FindAllStringIndex(folded, -1) {
-		answer.Unsupported = append(answer.Unsupported, strings.TrimSpace(string(runes[at[0]:at[1]])))
+		answer.Unsupported = append(answer.Unsupported, r.read(at))
 	}
-
-	answer.Unsupported = append(answer.Unsupported, unknownPlaces(campaign)...)
-
-	var cities []string
-	for _, c := range mockCities {
-		if c.expr.MatchString(folded) {
-			cities = append(cities, c.name)
-		}
+	for _, name := range unknownPlaces(campaign) {
+		answer.Unsupported = append(answer.Unsupported, name)
+		r.readName(name)
 	}
-	if cities != nil {
+	answer.Unsupported = append(answer.Unsupported, r.alternatives()...)
+	if cities := r.cities(folded); cities != nil {
 		answer.Conditions = append(answer.Conditions, mockCondition{Type: "city", Cities: cities})
 	}
 
-	period, days := "", 0
-	if at := mockPeriod.FindStringIndex(folded); at != nil {
-		period = string(runes[at[0]:at[1]])
-		days = mockDays(period)
-	}
-	periodUsed := false
-	recent := func(kind string, at []int) {
-		if at == nil {
-			return
-		}
-		if one := 1; kind == "purchased" && days == 0 && !mockVague.MatchString(folded) && mockEver.MatchString(folded) {
-			answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "at_least", Count: &one})
-			return
-		}
-		if days == 0 {
-			answer.NoPeriod = append(answer.NoPeriod, string(runes[at[0]:at[1]]))
-			return
-		}
-		periodUsed = true
-		answer.Conditions = append(answer.Conditions, mockCondition{Type: kind, Period: period, Days: days})
-	}
-	if len(answer.Unsupported) == 0 {
-		recent("added_to_cart", mockCart.FindStringIndex(folded))
-	}
-	count := mockCount.FindStringSubmatch(folded)
-	spend := mockSpend.FindStringSubmatch(folded)
-	// Without a comparison the brief does not say what the number means, and a
-	// count or total within a period is not supported.
-	compare := func(condition mockCondition, expr *regexp.Regexp) {
-		at := expr.FindStringIndex(folded)
-		quote := string(runes[at[0]:at[1]])
+	// A number of purchases or a total. Without a comparison the brief does not
+	// say what the number means, and one within a period is not supported.
+	r.readPeriods()
+	var numbers [][]int
+	compare := func(condition mockCondition, at []int) {
+		numbers = append(numbers, at)
+		quote := r.read(at)
 		switch {
-		case days != 0 && !periodUsed:
+		case r.withinPeriod(at):
 			answer.Unsupported = append(answer.Unsupported, quote)
 		case condition.Comparison == "":
 			answer.NoComparison = append(answer.NoComparison, quote)
@@ -414,36 +391,25 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 			answer.Conditions = append(answer.Conditions, condition)
 		}
 	}
-	if never := audience.ReadNever(campaign); never.Ever {
-		zero := 0
-		answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "exactly", Count: &zero})
-	} else if never.Phrase != "" {
-		if own := mockDays(never.Period); own != 0 {
-			periodUsed = true
-			answer.Conditions = append(answer.Conditions, mockCondition{Type: "not_purchased", Period: never.Period, Days: own})
-		} else {
-			answer.NoPeriod = append(answer.NoPeriod, never.Period+" "+never.Phrase)
-		}
-	} else if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
-		recent("not_purchased", noBuy)
-	} else if count == nil && spend == nil {
-		recent("purchased", mockBuy.FindStringIndex(folded))
-	}
-	if count != nil {
+	if count, at := mockCount.FindStringSubmatch(folded), mockCount.FindStringIndex(folded); count != nil && !r.inOffer(at) {
 		n, _ := strconv.Atoi(count[2])
-		compare(mockCondition{Type: "purchase_count", Comparison: mockComparison(count[1], count[3], count[4]), Count: &n}, mockCount)
+		compare(mockCondition{Type: "purchase_count", Comparison: mockComparison(count[1], count[3], count[4]), Count: &n}, at)
 	}
 	audienceToken := ""
-	if spend != nil {
+	if spend, at := mockSpend.FindStringSubmatch(folded), mockSpend.FindStringIndex(folded); spend != nil && !r.inOffer(at) {
 		audienceToken = spend[2] + spend[5]
 		compare(mockCondition{
 			Type: "total_spend", Comparison: mockComparison(spend[1], spend[3], spend[4], spend[6]), Amount: audienceToken,
-		}, mockSpend)
+		}, at)
+	}
+	if at := mockBareSpend.FindStringIndex(folded); at != nil {
+		answer.NoCurrency = append(answer.NoCurrency, r.read(at))
 	}
 
-	if at := mockBareSpend.FindStringIndex(folded); at != nil {
-		answer.NoCurrency = append(answer.NoCurrency, string(runes[at[0]:at[1]]))
-	}
+	conditions, noPeriod := r.actions(folded, numbers)
+	answer.Conditions = append(answer.Conditions, conditions...)
+	answer.NoPeriod = append(answer.NoPeriod, noPeriod...)
+	answer.NotUnderstood = append(answer.NotUnderstood, r.rest()...)
 
 	switch {
 	case len(answer.Conditions) > 0:
@@ -464,27 +430,6 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		answer.Tokens = append(answer.Tokens, mockRole{t.Token, role})
 	}
 	return answer
-}
-
-// mockDays returns 0 for a period without a number, such as "last month".
-func mockDays(text string) int {
-	period := mockNumberOfUnits.FindStringSubmatch(string(fold(text)))
-	if period == nil {
-		return 0
-	}
-	n, err := strconv.Atoi(period[1])
-	if err != nil {
-		n = 1
-	}
-	switch period[2] {
-	case "hafta", "week":
-		n *= 7
-	case "ay", "month":
-		n *= 30
-	case "yil", "year":
-		n *= 365
-	}
-	return n
 }
 
 // mockOffer lists the values so that nothing is attached to them.

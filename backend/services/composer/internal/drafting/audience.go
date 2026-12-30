@@ -34,6 +34,7 @@ type segmentAnswer struct {
 		Amount     string   `json:"amount"`
 	} `json:"conditions"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
+	NotUnderstood           []string `json:"not_understood"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
 	// Counts and amounts for which the brief does not say "at least", "exactly" and so on.
 	ConditionsWithoutComparison []string `json:"conditions_without_comparison"`
@@ -74,8 +75,8 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil ||
-		answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
+	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
+		answer.ConditionsWithoutPeriod == nil || answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
 	var err error
@@ -96,6 +97,10 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
+	notUnderstood, err := quotes(answer.NotUnderstood, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
 	withoutPeriod, err := quotes(answer.ConditionsWithoutPeriod, brief.Tokens)
 	if err != nil {
 		return result, err
@@ -108,7 +113,15 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
+	read := audience.ReadActions(normal(withoutParts(brief.Text, answer.IgnoredParts)))
+	periodOfOffer := false
 	for _, c := range answer.Conditions {
+		switch about := read.About(normal(c.Period)); {
+		case about == audience.PeriodUnclear:
+			withoutPeriod = append(withoutPeriod, c.Period)
+		case about == audience.PeriodOfOffer:
+			periodOfOffer = true
+		}
 		if vaguePeriod.MatchString(strings.TrimSpace(c.Period)) && isQuoteOf(c.Period, brief.Text) {
 			withoutPeriod = append(withoutPeriod, c.Period)
 		}
@@ -117,8 +130,12 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			withoutCurrency = append(withoutCurrency, c.Amount)
 		}
 	}
-	if problem := audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
+	if problem := audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
+	}
+
+	if periodOfOffer {
+		return result, llm.InvalidAnswer("The answer used a period of the offer for the audience.")
 	}
 
 	// The model has to say what no conditions means. It never means everyone by itself.
@@ -166,6 +183,9 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			return result, llm.InvalidAnswer("The answer left an amount out of the audience.")
 		}
 	}
+	if leftOut(result.Rule, read) {
+		return result, llm.InvalidAnswer("The answer left out what the brief says about the cart or the purchases.")
+	}
 	if misreadNever(result.Rule, brief.Text) {
 		return result, llm.InvalidAnswer(`The answer gave "never bought" a period that the brief gives for something else.`)
 	}
@@ -173,6 +193,31 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 		return result, llm.InvalidAnswer("The answer had an audience that is not valid.")
 	}
 	return result, nil
+}
+
+// leftOut reports whether the brief clearly speaks of a cart or of buying or not
+// buying, and the rule has no condition for it. The marketer would not notice.
+func leftOut(rule audience.Rule, brief audience.Reading) bool {
+	has := func(matches func(audience.Condition) bool) bool { return slices.ContainsFunc(rule.Conditions, matches) }
+	is := func(kinds ...string) func(audience.Condition) bool {
+		return func(c audience.Condition) bool { return slices.Contains(kinds, c.Type) }
+	}
+	few := func(c audience.Condition) bool {
+		return c.Type == audience.PurchaseCount &&
+			(c.Comparison == audience.Exactly && c.Count != nil && *c.Count == 0 || c.Comparison == audience.LessThan || c.Comparison == audience.AtMost)
+	}
+	return brief.Has(audience.NotAdded) ||
+		brief.Has(audience.AddedToCart) && !has(is(audience.AddedToCart)) ||
+		brief.Has(audience.NotPurchased) && !has(is(audience.NotPurchased)) && !has(few) ||
+		brief.Has(audience.Purchased) && !has(is(audience.Purchased, audience.PurchaseCount, audience.TotalSpend))
+}
+
+// withoutParts removes the ignored parts of a brief, which are reported anyway.
+func withoutParts(text string, parts []string) string {
+	for _, part := range parts {
+		text = strings.Replace(text, strings.TrimSpace(part), " . ", 1)
+	}
+	return text
 }
 
 // misreadNever reports whether "never bought" became "not bought in the last X days".
@@ -188,13 +233,18 @@ func misreadNever(rule audience.Rule, brief string) bool {
 // audienceProblem is about everything that keeps the audience from being
 // selected. The first kind that applies names the problem, and the message
 // mentions the others, so that the marketer can fix all of them at once.
-func audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
+func audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
 	var result *Problem
 	for _, found := range []struct {
 		problem *Problem
 		also    string
 	}{
 		{unsupportedConditions(unsupported), ""},
+		{&Problem{
+			Kind:       NotUnderstood,
+			Message:    "No audience was selected, because a part of the brief was not understood. Write that part in other words, or remove it.",
+			Conditions: notUnderstood,
+		}, "This was not understood either: "},
 		{&Problem{
 			Kind:       MissingPeriod,
 			Message:    `The brief does not give an exact period. Write one, for example "in the last 30 days".`,
@@ -270,8 +320,11 @@ var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:l
 
 // isQuoteOf ignores case, spacing and special characters.
 func isQuoteOf(quote, text string) bool {
-	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(masking.Plain(s)), " ")) }
 	return normal(quote) != "" && strings.Contains(normal(text), normal(quote))
+}
+
+func normal(text string) string {
+	return strings.ToLower(strings.Join(strings.Fields(masking.Plain(text)), " "))
 }
 
 // isNumberIn reports whether a value is only a number, and one of the text.
