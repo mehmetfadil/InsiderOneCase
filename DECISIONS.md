@@ -46,15 +46,15 @@ These are design decisions, written before the implementation. The README will s
 
 ## 5. Rate limit shared through PostgreSQL
 
-**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10 ms, and retries count towards the limit. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
+**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10.3 ms, which is about 97 per second, and retries count towards the limit. The interval is 1 s plus the margins, divided by 100: 20 ms for how late a slot may still be used and 10 ms for differences in network travel time. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
 
-**Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds.
+**Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds. With exactly 10 ms between slots, late sends and network jitter put up to 103 messages in one second.
 
 **Alternatives:**
 - A plain per-second counter. Rejected for the boundary burst above.
 - Redis. Not used for now because it is one more component to run; to be reconsidered if wait times grow.
 
-**Trade-off:** Extra load on `delivery`'s database.
+**Trade-off:** Extra load on `delivery`'s database, and throughput stays below the limit (93 to 96 messages per second measured with 4 replicas).
 
 ## 6. No double sending
 
@@ -80,7 +80,7 @@ The consents of seeded users reach `delivery` through the same consent queue. A 
 - Check consent only at approval. Rejected: later withdrawals would be missed.
 - Order consent events by timestamp. Rejected: timestamps can be wrong with simultaneous changes or clock differences.
 
-**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. A message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. All three will be listed in the README limitations.
+**Trade-off:** A withdrawal takes effect only when its event reaches `delivery`. This is normally short, but lasts longer if the event is delayed, for example while RabbitMQ is down. The check runs just before the send slot, normally 10 to 20 ms and at most about 2 s before the request, so a withdrawal in that gap comes too late, and a message already being sent cannot be recalled. A person who has consented is also skipped if their consent record arrives after the last check. These cases are listed in the README limitations.
 
 ## 8. Character limits apply after personalization
 
@@ -232,7 +232,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 **Decision:**
 - Temporary errors (5xx, timeout, connection error): the first attempt plus 5 retries after 1 s, 10 s, 1 min, 5 min and 10 min, each plus a small random extra so that messages are not all retried at the same moment. The waits are configurable and short in tests. After the last retry the message is failed.
-- A 429 does not use up a retry; the whole channel waits for `Retry-After`. A message is tried for at most 30 minutes from its first attempt.
+- A 429 does not use up a retry; the whole channel waits for `Retry-After`, or 5 s if the header is missing or invalid, and never more than 24 h. Messages that were tried before go ahead of new ones. A message is tried for at most 30 minutes from its first attempt.
 - Permanent errors, such as an invalid number, fail at once.
 - The provider timeout is 5 s; the retry uses the same idempotency key.
 - If all attempts are used up or the 30 minutes run out, and it is unknown whether the message was accepted, it is failed with the reason "outcome unknown".

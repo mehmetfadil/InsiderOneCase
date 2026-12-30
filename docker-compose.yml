@@ -1,6 +1,7 @@
 # The default credentials are for local development only. Override them in .env.
 
 # Covers up to 8s for running HTTP requests plus 5s to close the RabbitMQ connection.
+# Meanwhile delivery finishes its last sends, which takes up to 11s.
 x-stop-grace-period: &stop-grace-period 15s
 
 x-service: &service
@@ -106,6 +107,8 @@ services:
     environment: &delivery-environment
       DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD:-delivery}@postgres:5432/delivery?pool_max_conns=5
       RABBITMQ_URL: *rabbitmq-url
+      PROVIDER_URL: http://mock-provider:8080
+      RETRY_DELAYS: ${RETRY_DELAYS:-1s,10s,1m,5m,10m}
 
   # Runs several replicas, so it publishes no host port.
   delivery:
@@ -137,7 +140,16 @@ services:
       dockerfile: services/mock-provider/Dockerfile
     restart: unless-stopped
     stop_grace_period: *stop-grace-period
+    environment:
+      MOCK_TEMPORARY_ERROR_PERCENT: ${MOCK_TEMPORARY_ERROR_PERCENT:-5}
+      MOCK_RATE_LIMIT_PERCENT: ${MOCK_RATE_LIMIT_PERCENT:-2}
+      MOCK_DELAY_PERCENT: ${MOCK_DELAY_PERCENT:-5}
+      MOCK_DROP_PERCENT: ${MOCK_DROP_PERCENT:-1}
+      MOCK_MAX_DELAY: ${MOCK_MAX_DELAY:-7s}
+    volumes:
+      - mock-provider-data:/data
 
 volumes:
   postgres-data:
   rabbitmq-data:
+  mock-provider-data:

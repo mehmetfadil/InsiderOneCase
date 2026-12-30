@@ -20,7 +20,7 @@ func setUp(t *testing.T) (db *pgxpool.Pool, rabbitMQURL string, ch *amqp.Channel
 	t.Helper()
 	db, rabbitMQURL = testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
 	setup := testenv.Channel(t, rabbitMQURL)
-	if _, err := subscribe(setup); err != nil {
+	if err := Queue.Declare(setup); err != nil {
 		t.Fatal(err)
 	}
 	if err := setup.Close(); err != nil {
@@ -98,7 +98,7 @@ func TestParallelConsumersKeepTheNewestVersion(t *testing.T) {
 		publish(t, ch, body)
 	}
 	first, second := startConsumer(t, db, rabbitMQURL), startConsumer(t, db, rabbitMQURL)
-	testenv.Eventually(t, "queue empty", func() bool { return queued(t, ch, Queue) == 0 })
+	testenv.Eventually(t, "queue empty", func() bool { return queued(t, ch, Queue.Name) == 0 })
 
 	// Closing gives back what is still in progress. A single consumer then keeps
 	// the order, so everything is processed once the marker is applied.
@@ -124,8 +124,8 @@ func TestMalformedMessageGoesToTheDeadLetterQueue(t *testing.T) {
 	testenv.Eventually(t, "valid event applied after the malformed ones", func() bool {
 		return testenv.Count(t, db, `SELECT count(*) FROM consents WHERE version = 1`) == 1
 	})
-	testenv.Eventually(t, "malformed messages kept", func() bool { return queued(t, ch, DeadQueue) == 2 })
-	if n := queued(t, ch, Queue); n != 0 {
+	testenv.Eventually(t, "malformed messages kept", func() bool { return queued(t, ch, Queue.Dead()) == 2 })
+	if n := queued(t, ch, Queue.Name); n != 0 {
 		t.Errorf("%d messages still in the queue", n)
 	}
 }
@@ -154,7 +154,7 @@ func TestEventIsNotLostWhenTheDatabaseFails(t *testing.T) {
 	testenv.Eventually(t, "event applied", func() bool {
 		return testenv.Count(t, db, `SELECT count(*) FROM consents`) == 1
 	})
-	if n := queued(t, ch, DeadQueue); n != 0 {
+	if n := queued(t, ch, Queue.Dead()); n != 0 {
 		t.Errorf("%d valid messages in the dead letter queue", n)
 	}
 }
