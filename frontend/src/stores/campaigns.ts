@@ -7,8 +7,10 @@ import type { Campaign, CampaignSummary, MessageTexts, TextField } from '../api/
 import { approvalBlockers } from '../domain/approval'
 import {
   applyDelta,
+  canCancel,
   currentDraft,
   isNewer,
+  lastTurn,
   mergeSummary,
   newestFirst,
   sameTexts,
@@ -166,6 +168,23 @@ export const useCampaignStore = defineStore('campaigns', () => {
       return api().retry(openId.value)
     })
 
+  /** Cancels the running follow-up, so that the draft before it can be used again. */
+  const cancel = () =>
+    act(async () => {
+      if (!campaign.value) throw new ApiError('internal', 'No campaign is open.')
+      const { id, version } = campaign.value
+      const turnId = lastTurn(campaign.value)?.id
+      try {
+        return await api().cancel(id, version)
+      } catch (error) {
+        if (asApiError(error).code !== 'stale_version') throw error
+        // A retry that just started or failed also changes the version. Cancel that one too.
+        const latest = await api().getCampaign(id)
+        if (!canCancel(latest) || lastTurn(latest)?.id !== turnId) throw error
+        return api().cancel(id, latest.version)
+      }
+    })
+
   function edit(field: TextField, value: string) {
     if (!texts.value || !draft.value?.content) return
     const next = { ...textsOf(texts.value), [field]: value }
@@ -228,6 +247,7 @@ export const useCampaignStore = defineStore('campaigns', () => {
     sendMessage,
     regenerate,
     retry,
+    cancel,
     approve,
     edit,
     flush,

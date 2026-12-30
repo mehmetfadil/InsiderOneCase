@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import type { Campaign, Turn } from '../../api/types'
-import { currentBrief, currentSegment, isWorking } from '../../domain/campaign'
+import { canCancel, currentBrief, currentSegment, isWorking } from '../../domain/campaign'
 import { STATUS_LABELS } from '../../domain/labels'
 import { useCampaignStore } from '../../stores/campaigns'
 import type { DraftState } from '../draft/DraftCard.vue'
@@ -132,7 +132,9 @@ watch(
             :texts="turn.id === store.draft?.id ? store.texts : null"
             :save-state="saveState"
             :can-edit-brief="canEditBrief && turn.id === brief?.id"
+            :can-cancel="index === campaign.turns.length - 1 && canCancel(campaign)"
             :busy="store.busy"
+            @cancel="store.cancel()"
             @retry="store.retry()"
             @edit-brief="editBrief(index)"
             @new-campaign="$emit('newCampaign')"

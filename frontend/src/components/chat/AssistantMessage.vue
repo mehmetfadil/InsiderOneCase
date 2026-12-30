@@ -19,10 +19,13 @@ const props = defineProps<{
   saveState: string
   /** The brief of this message is the current one and can be changed. */
   canEditBrief: boolean
+  /** This message is a follow-up in progress. */
+  canCancel: boolean
   busy: boolean
 }>()
 defineEmits<{
   retry: []
+  cancel: []
   editBrief: []
   newCampaign: []
   edit: [field: TextField, value: string]
@@ -69,6 +72,18 @@ const progress = computed(() => {
       </DraftCard>
       <p v-if="progress" class="progress">{{ progress }}</p>
       <RetryNotice v-if="turn.retry" :retry="turn.retry" :busy="busy" @retry="$emit('retry')" />
+      <button
+        v-if="canCancel"
+        class="button cancel"
+        type="button"
+        :disabled="busy"
+        @click="$emit('cancel')"
+      >
+        Cancel this change
+      </button>
+      <p v-if="turn.status === 'cancelled'" class="progress">
+        Cancelled. The draft before this message was kept.
+      </p>
       <ProblemNotice
         v-if="turn.problem"
         :problem="turn.problem"
@@ -97,6 +112,10 @@ const progress = computed(() => {
   flex: 1;
   gap: 16px;
   min-width: 0;
+}
+
+.cancel {
+  justify-self: start;
 }
 
 .progress {

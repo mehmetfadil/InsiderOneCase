@@ -62,6 +62,31 @@ it('keeps the draft when a follow-up asks only for another audience', async () =
   expect(store.blockers).toEqual([])
 })
 
+it.each([
+  ['being written', 'Make the SMS shorter', 'generating'],
+  ['waiting for a retry', 'Make the SMS shorter (demo: retry)', 'retrying'],
+])('cancels a follow-up that is %s', async (_state, message, status) => {
+  const store = await start(CART_BRIEF)
+  await vi.advanceTimersByTimeAsync(10_000)
+  const before = store.draft
+  await settle(store.sendMessage(message))
+  // The first retry starts after a second, the next one after ten.
+  await vi.advanceTimersByTimeAsync(status === 'retrying' ? 5500 : 800)
+  expect(store.campaign?.status).toBe(status)
+
+  expect(await settle(store.cancel())).toBe(true)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(store.campaign?.status).toBe('draft')
+  expect(store.campaign?.turns[1]).toMatchObject({
+    status: 'cancelled',
+    message,
+    content: null,
+    retry: null,
+  })
+  expect(store.draft).toEqual(before)
+  expect(await settle(store.approve())).toBe(true)
+})
+
 it('does not approve the older draft after a changed brief fails', async () => {
   const store = await start(CART_BRIEF)
   await vi.advanceTimersByTimeAsync(10_000)

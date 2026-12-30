@@ -38,6 +38,11 @@ export interface ApiClient {
   regenerate(id: number, version: number, brief: string): Promise<Campaign>
   /** Starts the next attempt now: skips a wait, or tries again after an error. */
   retry(id: number): Promise<Campaign>
+  /**
+   * Cancels the follow-up that is being generated or retried. The campaign goes back to `draft`
+   * with the draft before it. A brief has no such draft and cannot be cancelled.
+   */
+  cancel(id: number, version: number): Promise<Campaign>
   saveContent(id: number, version: number, texts: MessageTexts): Promise<Campaign>
   /** Approving again returns the approved campaign and sends nothing twice. */
   approve(id: number, version: number): Promise<Campaign>

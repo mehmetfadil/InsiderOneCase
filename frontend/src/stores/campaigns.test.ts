@@ -28,6 +28,7 @@ beforeEach(() => {
     sendMessage: vi.fn(),
     regenerate: vi.fn(),
     retry: vi.fn(),
+    cancel: vi.fn(),
     saveContent: vi.fn(async (_id, version, texts) => saved(texts.sms, version + 1)),
     approve: vi.fn(async (_id, version) =>
       campaign({ status: 'approved', version: version + 1 }),
@@ -127,6 +128,50 @@ it('saves pending edits before it opens another campaign', async () => {
   await store.open(null)
   expect(fake.saveContent).toHaveBeenCalledWith(7, 3, expect.objectContaining({ sms: 'mine' }))
   expect(store.openId).toBeNull()
+})
+
+describe('cancelling a follow-up', () => {
+  const inProgress = followUp({ status: 'generating', content: null, checks: null })
+  const cancelled = { ...inProgress, status: 'cancelled' } as const
+  const working = campaign({ status: 'generating', turns: [turn(), inProgress] })
+
+  it('makes the earlier draft editable again and ignores late text', async () => {
+    fake.getCampaign.mockResolvedValue(working)
+    fake.cancel.mockResolvedValue(campaign({ version: 4, turns: [turn(), cancelled] }))
+    const store = await openStore()
+    expect(store.blockers).not.toEqual([])
+    expect(await store.cancel()).toBe(true)
+    expect(fake.cancel).toHaveBeenCalledWith(7, 3)
+
+    handlers.onContentDelta({ campaign_id: 7, version: 3, turn_id: 2, field: 'sms', text: 'Hi' })
+    handlers.onCampaign(working)
+    expect(store.campaign?.turns[1]).toEqual(cancelled)
+    expect(store.draft?.id).toBe(1)
+    expect(store.blockers).toEqual([])
+    store.edit('sms', 'mine')
+    expect(await store.approve()).toBe(true)
+  })
+
+  it('also cancels a retry that started in the meantime', async () => {
+    fake.getCampaign.mockResolvedValue(working)
+    const store = await openStore()
+    fake.cancel.mockRejectedValueOnce(new ApiError('stale_version', 'old'))
+    fake.cancel.mockResolvedValue(campaign({ version: 6, turns: [turn(), cancelled] }))
+    fake.getCampaign.mockResolvedValue({ ...working, version: 5 })
+    expect(await store.cancel()).toBe(true)
+    expect(fake.cancel).toHaveBeenLastCalledWith(7, 5)
+  })
+
+  it('shows the new draft when the answer was faster', async () => {
+    fake.getCampaign.mockResolvedValue(working)
+    const store = await openStore()
+    fake.cancel.mockRejectedValue(new ApiError('stale_version', 'old'))
+    fake.getCampaign.mockResolvedValue(campaign({ version: 4, turns: [turn(), followUp()] }))
+    expect(await store.cancel()).toBe(false)
+    expect(fake.cancel).toHaveBeenCalledOnce()
+    expect(store.draft?.id).toBe(2)
+    expect(store.actionError).not.toBeNull()
+  })
 })
 
 it('lets the earlier draft be edited and approved after a follow-up fails for good', async () => {

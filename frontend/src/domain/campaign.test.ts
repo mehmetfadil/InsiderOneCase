@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import type { Campaign } from '../api/types'
 import { campaign, content, followUp, turn } from '../testing/builders'
-import { applyDelta, currentDraft, currentSegment, isNewer } from './campaign'
+import { applyDelta, canCancel, currentDraft, currentSegment, isNewer } from './campaign'
 
 describe('currentDraft', () => {
   it('is the newest complete draft', () => {
@@ -19,6 +20,15 @@ describe('currentDraft', () => {
     const stopped = turn({ id: 2, status: 'stopped', content: null, checks: null })
     expect(currentDraft(campaign({ turns: [turn(), stopped] }))).toBeNull()
   })
+})
+
+it('can cancel only a follow-up in progress', () => {
+  const working = { status: 'generating', content: null, checks: null } as const
+  const change = (turns: Campaign['turns']) => campaign({ status: 'generating', turns })
+  expect(canCancel(change([turn(), followUp(working)]))).toBe(true)
+  expect(canCancel(change([turn(working)]))).toBe(false)
+  expect(canCancel(change([turn(), turn({ id: 2, ...working })]))).toBe(false)
+  expect(canCancel(campaign({ turns: [turn(), followUp()] }))).toBe(false)
 })
 
 it('keeps the audience of the brief after a follow-up', () => {

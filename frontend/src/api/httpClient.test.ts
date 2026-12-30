@@ -17,6 +17,15 @@ it('sends the version with an approval and returns the campaign', async () => {
   )
 })
 
+it('sends the version with a cancellation', async () => {
+  fetchMock.mockResolvedValue(Response.json(campaign({ version: 4 })))
+  await createHttpClient().cancel(7, 3)
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/campaigns/7/cancel',
+    expect.objectContaining({ method: 'POST', body: '{"version":3}' }),
+  )
+})
+
 it('passes on the error of the service', async () => {
   const body = { error: 'Too long for 2 people', code: 'approval_blocked' }
   fetchMock.mockResolvedValue(Response.json(body, { status: 422 }))

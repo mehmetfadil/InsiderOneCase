@@ -14,7 +14,14 @@ import type {
   Turn,
 } from '../api/types'
 import { approvalBlockers } from '../domain/approval'
-import { currentBrief, currentDraft, currentSegment, isWorking, lastTurn } from '../domain/campaign'
+import {
+  canCancel,
+  currentBrief,
+  currentDraft,
+  currentSegment,
+  isWorking,
+  lastTurn,
+} from '../domain/campaign'
 import { campaignTotals } from '../domain/stats'
 import { deliverOne, emptyStats, newTurn, seedCampaigns } from './seed'
 import { checkContent, readSegment, rewriteMessages, writeMessages } from './writer'
@@ -130,7 +137,10 @@ export function createMockClient(): MockClient {
   }
 
   function think(campaign: Campaign, turn: Turn, failures: number) {
+    // Cancelled in the meantime.
+    if (turn.status !== 'generating') return
     const brief = currentBrief(campaign)!
+    const invalid = /demo: retry/.test(turn.message) && failures < 2
     if (turn.kind === 'follow_up') {
       const previous = currentDraft(campaign)!.content!
       turn.audience_change_refused =
@@ -145,7 +155,7 @@ export function createMockClient(): MockClient {
         save(campaign)
         return
       }
-      stream(campaign, turn, rewriteMessages(previous, turn.message, brief.message), false)
+      stream(campaign, turn, rewriteMessages(previous, turn.message, brief.message), invalid, failures)
       return
     }
 
@@ -156,7 +166,6 @@ export function createMockClient(): MockClient {
     }
     turn.segment = readSegment(turn.message)
     save(campaign)
-    const invalid = /demo: retry/.test(turn.message) && failures < 2
     setTimeout(
       () => stream(campaign, turn, writeMessages(turn.message), invalid, failures),
       THINKING_MS,
@@ -168,7 +177,7 @@ export function createMockClient(): MockClient {
     turn: Turn,
     texts: MessageTexts,
     invalid: boolean,
-    failures = 0,
+    failures: number,
   ) {
     turn.content = { sms: '', email_subject: '', email_body: '', edited: false }
     const pieces = (['sms', 'email_subject', 'email_body'] as TextField[]).flatMap((field) =>
@@ -176,6 +185,7 @@ export function createMockClient(): MockClient {
     )
     let index = 0
     const timer = setInterval(() => {
+      if (turn.status !== 'generating') return clearInterval(timer)
       const piece = pieces[index]
       index += 1
       if (invalid && index > 14) {
@@ -306,6 +316,25 @@ export function createMockClient(): MockClient {
         const campaign = find(id)
         const turn = lastTurn(campaign)!
         if (turn.status === 'retrying' || turn.problem?.can_retry) runAgain(campaign, turn)
+        return campaign
+      }),
+
+    cancel: (id, version) =>
+      answer(() => {
+        const campaign = find(id)
+        if (campaign.status === 'approved') {
+          throw new ApiError('locked', 'This campaign is approved and cannot be changed.')
+        }
+        if (campaign.version !== version) {
+          throw new ApiError('stale_version', 'The campaign has changed.')
+        }
+        if (!canCancel(campaign)) {
+          throw new ApiError('invalid_request', 'There is no change to cancel.')
+        }
+        clearTimeout(retryTimers.get(id))
+        Object.assign(lastTurn(campaign)!, { status: 'cancelled', content: null, retry: null })
+        campaign.status = 'draft'
+        save(campaign)
         return campaign
       }),
 

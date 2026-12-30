@@ -36,6 +36,11 @@ export function isWorking(campaign: Campaign): boolean {
   return campaign.status === 'generating' || campaign.status === 'retrying'
 }
 
+/** Whether a follow-up is in progress. Only that can be cancelled: a brief has no earlier draft. */
+export function canCancel(campaign: Campaign): boolean {
+  return isWorking(campaign) && lastTurn(campaign)?.kind === 'follow_up'
+}
+
 export function textsOf(texts: MessageTexts): MessageTexts {
   return { sms: texts.sms, email_subject: texts.email_subject, email_body: texts.email_body }
 }

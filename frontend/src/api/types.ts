@@ -9,7 +9,7 @@ export type Channel = 'sms' | 'email'
 
 /**
  * `draft` means that a complete draft can be reviewed. `stopped` needs the marketer to act.
- * A follow-up that fails for good leaves `draft`, because the draft before it is still valid. A
+ * A follow-up that fails for good or is cancelled leaves `draft`, because the draft before it is still valid. A
  * brief that fails for good, changed or not, leaves `stopped`.
  */
 export type CampaignStatus = 'generating' | 'retrying' | 'stopped' | 'draft' | 'approved'
@@ -47,7 +47,11 @@ export interface Turn {
   kind: 'brief' | 'follow_up'
   /** What the marketer wrote. */
   message: string
-  status: 'generating' | 'retrying' | 'stopped' | 'ready'
+  /**
+   * `cancelled` is final and only for a follow-up. Its `content`, `checks`, `retry` and `problem`
+   * are null, and an answer that still arrives for it is ignored.
+   */
+  status: 'generating' | 'retrying' | 'stopped' | 'ready' | 'cancelled'
   /** Null for a follow-up, and for a brief until its audience is validated. */
   segment: Segment | null
   /** Parts of the message that were not used, as reported by the model. */

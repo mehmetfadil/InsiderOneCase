@@ -40,6 +40,7 @@ export function createHttpClient(): ApiClient {
     regenerate: (id, version, brief) =>
       request('POST', `${CAMPAIGNS}/${id}/regenerate`, { version, brief }),
     retry: (id) => request('POST', `${CAMPAIGNS}/${id}/retry`),
+    cancel: (id, version) => request('POST', `${CAMPAIGNS}/${id}/cancel`, { version }),
     saveContent: (id, version, texts) =>
       request('PUT', `${CAMPAIGNS}/${id}/content`, { version, ...texts }),
     approve: (id, version) => request('POST', `${CAMPAIGNS}/${id}/approve`, { version }),
