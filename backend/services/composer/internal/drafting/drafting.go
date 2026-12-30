@@ -37,6 +37,7 @@ type Problem struct {
 const (
 	UnsupportedBrief     = "unsupported_brief"
 	UnsupportedCondition = "unsupported_condition"
+	UnsupportedRequest   = "unsupported_request" // a choice of channels or a sending time
 	NotUnderstood        = "not_understood"
 	UnsupportedCurrency  = "unsupported_currency"
 	UnclearAmount        = "unclear_amount"
@@ -73,6 +74,13 @@ func checkAmounts(text masking.Masked) error {
 		return &Problem{
 			Kind:       UnclearAmount,
 			Message:    `It is not clear how much an amount is, for example because another number is next to it. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.`,
+			Conditions: amounts,
+		}
+	}
+	if amounts = text.InWords(); amounts != nil {
+		return &Problem{
+			Kind:       UnclearAmount,
+			Message:    `A percentage or an amount is written in words, so it could get lost or change in the messages. Write it in digits, for example "30%" or "500 TL".`,
 			Conditions: amounts,
 		}
 	}
