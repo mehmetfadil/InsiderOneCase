@@ -52,10 +52,12 @@ const (
 	statusFailed = "failed"
 
 	reasonNoConsent = "no consent"
-	reasonNoRecord  = "no consent record"
-	reasonUnknown   = "outcome unknown"
-	reasonAttempts  = "all attempts failed"
-	reasonTime      = "time limit reached"
+	// An earlier attempt may have reached the user before the consent was withdrawn.
+	reasonNoConsentUnknown = "no consent, earlier attempt outcome unknown"
+	reasonNoRecord         = "no consent record"
+	reasonUnknown          = "outcome unknown"
+	reasonAttempts         = "all attempts failed"
+	reasonTime             = "time limit reached"
 
 	defaultRetryAfter = 5 * time.Second
 	maxRetryAfter     = 24 * time.Hour

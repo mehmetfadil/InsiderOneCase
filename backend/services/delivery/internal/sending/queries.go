@@ -153,7 +153,11 @@ func (s *Sender) settle(ctx context.Context) error {
 		UPDATE messages m
 		SET consent_checks = consent_checks + 1, next_attempt_at = now() + $2::interval,
 			status = CASE WHEN due.missing AND consent_checks + 1 < $1 THEN 'pending' ELSE 'skipped' END,
-			reason = CASE WHEN NOT due.missing THEN $3 WHEN consent_checks + 1 < $1 THEN '' ELSE $4 END
+			reason = CASE
+				WHEN NOT due.missing AND outcome_unknown THEN $5
+				WHEN NOT due.missing THEN $3
+				WHEN consent_checks + 1 < $1 THEN ''
+				ELSE $4 END
 		FROM (
 			SELECT m.id, c.granted IS NULL AS missing
 			FROM messages m LEFT JOIN consents c USING (user_id, channel)
@@ -162,7 +166,7 @@ func (s *Sender) settle(ctx context.Context) error {
 			FOR UPDATE OF m SKIP LOCKED
 		) due
 		WHERE m.id = due.id`,
-		consentChecks, s.consentWait, reasonNoConsent, reasonNoRecord)
+		consentChecks, s.consentWait, reasonNoConsent, reasonNoRecord, reasonNoConsentUnknown)
 	return err
 }
 

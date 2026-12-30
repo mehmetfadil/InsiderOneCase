@@ -326,18 +326,28 @@ func TestRateLimitedAttemptsDoNotUseUpRetries(t *testing.T) {
 }
 
 func TestConsentIsCheckedBeforeEveryAttempt(t *testing.T) {
-	db := testenv.Database(t, migrations.FS)
-	p := startProvider(t, provider.Faults{}, func(_ int, w http.ResponseWriter) bool {
-		if _, err := db.Exec(context.Background(), `UPDATE consents SET granted = false, version = 2`); err != nil {
-			t.Error(err)
-		}
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return true
-	})
-	addMessages(t, db, 1)
-	run(t, newSender(db, p.url))
-	expect(t, db, "skipped", reasonNoConsent, 1)
-	expectRequests(t, p, 1)
+	for name, test := range map[string]struct {
+		respond func(http.ResponseWriter)
+		reason  string
+	}{
+		"known outcome":   {func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) }, reasonNoConsent},
+		"unknown outcome": {func(http.ResponseWriter) { panic(http.ErrAbortHandler) }, reasonNoConsentUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := testenv.Database(t, migrations.FS)
+			p := startProvider(t, provider.Faults{}, func(_ int, w http.ResponseWriter) bool {
+				if _, err := db.Exec(context.Background(), `UPDATE consents SET granted = false, version = 2`); err != nil {
+					t.Error(err)
+				}
+				test.respond(w)
+				return true
+			})
+			addMessages(t, db, 1)
+			run(t, newSender(db, p.url))
+			expect(t, db, "skipped", test.reason, 1)
+			expectRequests(t, p, 1)
+		})
+	}
 }
 
 func TestConsentIsCheckedAgainAfterTheMessageIsTaken(t *testing.T) {
