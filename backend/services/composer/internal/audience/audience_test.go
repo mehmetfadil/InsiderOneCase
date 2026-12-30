@@ -43,11 +43,11 @@ func TestStoreUser(t *testing.T) {
 	storeExample(t, db)
 
 	for sql, want := range map[string]int{
-		`SELECT count(*) FROM cart_additions`:                                                        2,
-		`SELECT sum(amount_minor) FROM purchases`:                                                    12050,
-		`SELECT count(*) FROM consents WHERE version = 1 AND granted = (channel = 'sms')`:            2,
-		`SELECT count(*) FROM outbox o JOIN consents c ON o.payload = to_jsonb(c)`:                   2,
-		`SELECT count(*) FROM outbox WHERE routing_key = 'consent.changed'`: 2,
+		`SELECT count(*) FROM cart_additions`:                                             2,
+		`SELECT sum(amount_minor) FROM purchases`:                                         12050,
+		`SELECT count(*) FROM consents WHERE version = 1 AND granted = (channel = 'sms')`: 2,
+		`SELECT count(*) FROM outbox o JOIN consents c ON o.payload = to_jsonb(c)`:        2,
+		`SELECT count(*) FROM outbox WHERE routing_key = 'consent.changed'`:               2,
 	} {
 		if got := testenv.Count(t, db, sql); got != want {
 			t.Errorf("%s = %d, want %d", sql, got, want)
