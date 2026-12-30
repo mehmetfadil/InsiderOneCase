@@ -149,11 +149,13 @@ export interface RetryInfo {
 export type ProblemKind =
   | 'unsupported_brief'
   | 'unsupported_condition'
-  /** A part of the audience, or a whole follow-up, was not understood. The marketer writes it differently. */
+  /** Only one channel, another channel, or a sending time. Also for a follow-up. */
+  | 'unsupported_request'
+  /** A part of the audience or of a follow-up, or a whole follow-up, was not understood. The marketer writes it differently. */
   | 'not_understood'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
-  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL". Also for a follow-up. */
+  /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL", or is in words. Also for a follow-up. */
   | 'unclear_amount'
   /** A cart or purchase condition without a period. */
   | 'missing_period'

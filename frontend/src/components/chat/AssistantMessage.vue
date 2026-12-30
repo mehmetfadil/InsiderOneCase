@@ -87,6 +87,7 @@ const progress = computed(() => {
       <ProblemNotice
         v-if="turn.problem"
         :problem="turn.problem"
+        :turn-kind="turn.kind"
         :actionable="last"
         :can-edit-brief="canEditBrief"
         :busy="busy"
