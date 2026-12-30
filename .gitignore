@@ -7,10 +7,6 @@
 # Private case brief (contains third-party personal data)
 /mail+artifact.txt
 
-# Raw AI session logs: ignored until secrets and personal data are masked.
-# Remove this entry at delivery, when the masked logs are committed.
-/ai-sessions/
-
 # Dependencies and build output
 node_modules/
 dist/
