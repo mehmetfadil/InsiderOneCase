@@ -99,11 +99,13 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, excha
 
 	var total, published int
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// Planned again for every batch: a plan kept from when the table was empty
+		// would read all of a big campaign each time.
 		rows, _ := tx.Query(ctx, `
 			SELECT id, payload FROM outbox
 			WHERE routing_key = $1
 			ORDER BY id LIMIT $2
-			FOR UPDATE SKIP LOCKED`, routingKey, batchSize)
+			FOR UPDATE SKIP LOCKED`, pgx.QueryExecModeCacheDescribe, routingKey, batchSize)
 		batch, err := pgx.CollectRows(rows, pgx.RowToStructByPos[savedEvent])
 		if err != nil || len(batch) == 0 {
 			return err
@@ -113,7 +115,7 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, excha
 			return err
 		}
 		total, published = len(batch), len(ids)
-		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE id = ANY($1)`, ids)
+		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE id = ANY($1)`, pgx.QueryExecModeCacheDescribe, ids)
 		return err
 	})
 	if err == nil && published < total {

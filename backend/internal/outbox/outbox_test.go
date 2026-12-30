@@ -203,6 +203,35 @@ func TestTwoPublishersDoNotRepeatEvents(t *testing.T) {
 	}
 }
 
+// The outbox is normally empty. A query plan that PostgreSQL made and kept then
+// reads the whole table for every batch, which is slow once a campaign is in it.
+func TestIdlePublisherDoesNotReadTheWholeTableForEachBatch(t *testing.T) {
+	const total = 20_000
+	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
+	subscribe(t, rabbitMQURL, key)
+	// Autovacuum does the same after the first events are published.
+	if _, err := db.Exec(context.Background(), `VACUUM ANALYZE outbox`); err != nil {
+		t.Fatal(err)
+	}
+	startPublisher(t, db, rabbitMQURL)
+	time.Sleep(5 * time.Second) // PostgreSQL may keep a plan after five runs
+	list := slices.Repeat([]int{1}, total)
+	if err := pgx.BeginFunc(context.Background(), db, func(tx pgx.Tx) error {
+		_, err := outbox.AddAll(context.Background(), tx, key, slices.Values(list))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Eventually(t, "events deleted", func() bool {
+		return testenv.Count(t, db, `SELECT count(*) FROM (SELECT FROM outbox LIMIT 1)`) == 0
+	})
+	time.Sleep(2 * time.Second) // until the publisher has reported its statistics
+	// The test itself reads the table until it finds a row.
+	if n := testenv.Count(t, db, `SELECT seq_tup_read FROM pg_stat_user_tables WHERE relname = 'outbox'`); n > total {
+		t.Errorf("%d rows read by sequential scans for %d events", n, total)
+	}
+}
+
 func TestRolledBackEventIsNotSaved(t *testing.T) {
 	db := testenv.Database(t, migrations.FS)
 	failure := errors.New("failure")
