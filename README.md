@@ -350,6 +350,8 @@ An approved campaign without a result is not in the list, because `tracking` lea
 docker compose exec --index 1 delivery /delivery healthcheck /metrics
 ```
 
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front, because it rewrites arguments that start with `/`.
+
 | Service | Metric | Meaning |
 | --- | --- | --- |
 | tracking | `tracking_messages{channel,status,reason}` | sent, failed and skipped messages of all campaigns |
