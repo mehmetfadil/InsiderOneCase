@@ -99,8 +99,8 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 ## 9. "Last 30 days" in the sample brief
 
 **Decision:** It covers both conditions: added to cart in the last 30 days, and no purchase in the last 30 days.
-- "Never" and "hiç" always mean 0 purchases ever, also next to a period for another action: "added to cart in the last 30 days but never bought anything" and "son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar" are a cart condition of 30 days and 0 purchases ever.
-- A period that belongs to the purchase itself stays its period: "has not bought anything in the last 30 days" and "son 30 günde hiç alışveriş yapmayanlar" mean no purchase in the last 30 days.
+- "Never", "hiç", "hiçbir şey almayan" and "nothing at all" always mean 0 purchases ever, also next to a period for another action: "added to cart in the last 30 days but never bought anything" and "son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayanlar" are a cart condition of 30 days and 0 purchases ever.
+- A period that belongs to the purchase itself stays its period: "has not bought anything in the last 30 days" and "son 30 günde hiç alışveriş yapmayanlar" mean no purchase in the last 30 days, and so do "never ordered within 30 days" and "30 gündür hiç alışveriş yapmayanlar". If that period is vague ("the last couple of months"), the marketer is asked for an exact one.
 - The backend looks for these phrases itself. It rejects an answer that gives "never bought" the period of another action.
 
 **Why:** The sentence can be read more than one way, so one reading is fixed. "Never" says more than the period next to it (decision of the project owner).
@@ -180,7 +180,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 **Decision:** Before the call, the backend replaces values with numbered tokens such as `{{discount_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
 - Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik), card and bank account (IBAN) numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
 - Values are searched in a copy of the text with plain spaces, dashes, quotes and digits and without invisible characters, so that a no-break space or a full-width digit does not hide a value. The stored value is the original spelling.
-- An amount with another number or a multiplier directly next to it ("1234 500 TL", "iki bin 500 TL") may be only a part of what was meant. It stops the brief before the call with its own problem, because Claude sees only a token and could not notice.
+- An amount with another number or a multiplier directly next to it ("1234 500 TL", "iki bin 500 TL") may be only a part of what was meant, and "1.500.50 TL", "0,500 TL" and "1,250 milyon TL" can be read in two ways. Such an amount stops the brief before the call with its own problem, because Claude sees only a token and could not notice. A number that clearly belongs to something else does not stop it, as in "500 TL 3 gün geçerli" or "500 TL 14 Şubat'a kadar".
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
 - Token names are in English (`discount`, `amount`, `coupon` and so on), whatever the language of the brief. The marketer never sees them.

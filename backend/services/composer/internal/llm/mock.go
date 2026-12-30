@@ -107,7 +107,7 @@ func fold(text string) []rune {
 		case unicode.IsSpace(r):
 			r = ' '
 		case r > unicode.MaxASCII:
-			r = '·'
+			r = '#'
 		}
 		folded[i] = r
 	}
@@ -184,9 +184,10 @@ var (
 		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
 		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
 	// Only an exact period that reaches until now, not "last month" or "valid for 3 days".
-	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(\d+|one|bir)\s+(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
-	mockCart   = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
-	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis|yip)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
+	mockPeriod        = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(\d+|one|bir)\s+(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b|\b(?:\d+|bir) (?:gun|hafta|ay|yil)d[iu]r\b`)
+	mockNumberOfUnits = regexp.MustCompile(`(?:^|[^\d.,])(\d+|one|an?|bir) (gun|day|hafta|week|ay|month|yil|year)`)
+	mockCart          = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
+	mockNoBuy         = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis|yip)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
 		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (\w+ )?(buy|bought|purchased?|ordered?|shopped|made a purchase)|without ever (buying|purchasing|ordering)|bought nothing)`)
 	mockVague = regexp.MustCompile(`\b(?:last|past|previous|this|son|gecen|bu)\s+(?:week|month|year|hafta|ay|yil)[a-z]{0,3}\b`)
 	// Words that mean all time.
@@ -375,20 +376,15 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 
 	period, days := "", 0
 	if at := mockPeriod.FindStringIndex(folded); at != nil {
-		period, days = string(runes[at[0]:at[1]]), mockDays(folded)
+		period = string(runes[at[0]:at[1]])
+		days = mockDays(period)
 	}
 	periodUsed := false
-	never := audience.NeverBought(campaign)
 	recent := func(kind string, at []int) {
 		if at == nil {
 			return
 		}
-		zero, one := 0, 1
-		switch {
-		case kind == "not_purchased" && never:
-			answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "exactly", Count: &zero})
-			return
-		case kind == "purchased" && days == 0 && !mockVague.MatchString(folded) && mockEver.MatchString(folded):
+		if one := 1; kind == "purchased" && days == 0 && !mockVague.MatchString(folded) && mockEver.MatchString(folded) {
 			answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "at_least", Count: &one})
 			return
 		}
@@ -418,7 +414,17 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 			answer.Conditions = append(answer.Conditions, condition)
 		}
 	}
-	if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
+	if never := audience.ReadNever(campaign); never.Ever {
+		zero := 0
+		answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "exactly", Count: &zero})
+	} else if never.Phrase != "" {
+		if own := mockDays(never.Period); own != 0 {
+			periodUsed = true
+			answer.Conditions = append(answer.Conditions, mockCondition{Type: "not_purchased", Period: never.Period, Days: own})
+		} else {
+			answer.NoPeriod = append(answer.NoPeriod, never.Period+" "+never.Phrase)
+		}
+	} else if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
 		recent("not_purchased", noBuy)
 	} else if count == nil && spend == nil {
 		recent("purchased", mockBuy.FindStringIndex(folded))
@@ -460,8 +466,12 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	return answer
 }
 
-func mockDays(folded string) int {
-	period := mockPeriod.FindStringSubmatch(folded)
+// mockDays returns 0 for a period without a number, such as "last month".
+func mockDays(text string) int {
+	period := mockNumberOfUnits.FindStringSubmatch(string(fold(text)))
+	if period == nil {
+		return 0
+	}
 	n, err := strconv.Atoi(period[1])
 	if err != nil {
 		n = 1

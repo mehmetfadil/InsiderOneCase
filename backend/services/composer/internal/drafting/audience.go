@@ -178,7 +178,7 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 // misreadNever reports whether "never bought" became "not bought in the last X days".
 func misreadNever(rule audience.Rule, brief string) bool {
 	has := func(matches func(audience.Condition) bool) bool { return slices.ContainsFunc(rule.Conditions, matches) }
-	return audience.NeverBought(masking.Plain(brief)) &&
+	return audience.ReadNever(masking.Plain(brief)).Ever &&
 		has(func(c audience.Condition) bool { return c.Type == audience.NotPurchased }) &&
 		!has(func(c audience.Condition) bool {
 			return c.Type == audience.PurchaseCount && c.Comparison == audience.Exactly && c.Count != nil && *c.Count == 0
@@ -263,8 +263,10 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 }
 
 // vaguePeriod matches periods without a number, such as "last month" and "geçen
-// ay". They can mean a calendar month or 30 days.
-var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:last|past|previous|this|son|ge[çc]en|geçtiğimiz|önceki|bu)\s+(?:week|month|year|hafta|ay|y[ıi]l)\p{L}*$`)
+// ay", which can mean a calendar month or 30 days, "last couple of months" and
+// periods that begin at a date.
+var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:last|past|previous|this|son|ge[çc]en|geçtiğimiz|önceki|bu)\s+(?:week|month|year|hafta|ay|y[ıi]l)\p{L}*$|` +
+	`\b(?:couple|few|several|some|recently|lately|since)\b|bir ?ka[çc]|(?:g[üu]n|hafta|ay|y[ıi]l)lard[ıi]r|s[üu]redir|zamand[ıi]r|zamanlarda| beri$`)
 
 // isQuoteOf ignores case, spacing and special characters.
 func isQuoteOf(quote, text string) bool {

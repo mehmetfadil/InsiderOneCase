@@ -220,6 +220,52 @@ var Cases = []Case{
 		InBoth:     []string{"%10"},
 	},
 	{
+		Name:       "nothing at all next to a period for the cart, in Turkish",
+		Brief:      "Son 30 günde sepetine ürün ekleyip hiçbir şey satın almayanlara %10 indirim gönder.",
+		Conditions: conditions{within(audience.AddedToCart, 30), purchases(audience.Exactly, 0)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "never with its own period, in Turkish",
+		Brief:      "30 gündür hiç alışveriş yapmayanlara %10 indirim gönder.",
+		Conditions: conditions{within(audience.NotPurchased, 30)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "never with its own period and cities, in Turkish",
+		Brief:      "Son 30 günde İstanbul ve Ankara'da hiç alışveriş yapmayanlara %10 indirim gönder.",
+		Conditions: conditions{city("İstanbul", "Ankara"), within(audience.NotPurchased, 30)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "never with its own period",
+		Brief:      "Offer 10% off to people who never ordered within 30 days.",
+		Conditions: conditions{within(audience.NotPurchased, 30)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:    "never with a vague period",
+		Brief:   "Offer 10% off to people who never bought in the last couple of months.",
+		Problem: drafting.MissingPeriod,
+	},
+	{
+		Name:       "code next to an amount, in Turkish",
+		Brief:      "Ankara'daki müşterilere YAZ20 500 TL indirim gönder.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"YAZ20", "500 TL"},
+	},
+	{
+		Name:       "amount next to the days it is valid, in Turkish",
+		Brief:      "Ankara'daki müşterilere 500 TL 3 gün geçerli indirim gönder.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"500 TL"},
+	},
+	{
+		Name:    "amount that can be read in two ways, in Turkish",
+		Brief:   "1.500.50 TL üzeri harcayan müşterilere %10 indirim gönder.",
+		Problem: drafting.UnclearAmount, Names: "1.500.50 TL",
+	},
+	{
 		Name:       "nothing bought within a period",
 		Brief:      "Offer 10% off to people who have not bought anything in the last 30 days.",
 		Conditions: conditions{within(audience.NotPurchased, 30)},
