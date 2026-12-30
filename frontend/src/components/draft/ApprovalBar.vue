@@ -45,11 +45,11 @@ function approve() {
       <dl>
         <div>
           <dt>SMS</dt>
-          <dd>{{ plural(recipients.sms, 'person', 'people') }}</dd>
+          <dd>{{ plural(recipients.sms, 'message', 'messages') }}</dd>
         </div>
         <div>
           <dt>Email</dt>
-          <dd>{{ plural(recipients.email, 'person', 'people') }}</dd>
+          <dd>{{ plural(recipients.email, 'message', 'messages') }}</dd>
         </div>
       </dl>
       <p>
