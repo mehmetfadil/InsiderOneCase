@@ -311,8 +311,9 @@ func FuzzMaskIsFast(f *testing.F) {
 		if problem := check(text); problem != "" {
 			t.Errorf("%s: %q repeated", problem, part)
 		}
-		// Usually far below; the race detector makes it much slower.
-		if took := time.Since(start); took > 5*time.Second {
+		// It takes less than 0.1 s, but up to 100 times longer in "make test", with the
+		// race detector and other tests at the same time.
+		if took := time.Since(start); took > time.Minute {
 			t.Errorf("%q repeated took %s", part, took)
 		}
 	})

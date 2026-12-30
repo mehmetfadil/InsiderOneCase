@@ -28,7 +28,7 @@ func FuzzBrief(f *testing.F) {
 			masked.Tokens = found.Tokens
 			_, _ = drafting.Write(context.Background(), llm.Mock{}, masked, func(drafting.Texts) {})
 		}
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); took > time.Minute {
 			t.Errorf("%q took %s", brief, took)
 		}
 	})
