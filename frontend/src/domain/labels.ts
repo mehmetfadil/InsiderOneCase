@@ -14,12 +14,45 @@ function formatLira(amountMinor: number): string {
 }
 
 const COMPARISONS: Record<Comparison, string> = {
-  at_least: 'at least ',
-  at_most: 'at most ',
-  exactly: 'exactly ',
+  more_than: 'more than',
+  at_least: 'at least',
+  less_than: 'less than',
+  at_most: 'at most',
+  exactly: 'exactly',
 }
 
-export function conditionLabel(condition: Condition): string {
+/** Whether only people who bought something at least once can match. */
+function requiresPurchase(condition: Condition): boolean {
+  switch (condition.type) {
+    case 'purchased':
+      return true
+    case 'purchase_count':
+      return excludesZero(condition.comparison, condition.count)
+    case 'total_spend':
+      return excludesZero(condition.comparison, condition.amount_minor)
+    default:
+      return false
+  }
+}
+
+function excludesZero(comparison: Comparison, value: number): boolean {
+  return comparison === 'more_than' || (['at_least', 'exactly'].includes(comparison) && value > 0)
+}
+
+/** Says when an upper limit also matches people without any purchase, which is easy to miss. */
+export function conditionLabels(conditions: Condition[]): string[] {
+  const onlyBuyers = conditions.some(requiresPurchase)
+  return conditions.map((condition) => {
+    const label = conditionLabel(condition)
+    const upperLimit =
+      'comparison' in condition && ['less_than', 'at_most'].includes(condition.comparison)
+    return upperLimit && !onlyBuyers
+      ? `${label}, including people who never bought anything`
+      : label
+  })
+}
+
+function conditionLabel(condition: Condition): string {
   switch (condition.type) {
     case 'city':
       return `Lives in ${new Intl.ListFormat('en', { type: 'disjunction' }).format(condition.cities)}`
@@ -30,9 +63,11 @@ export function conditionLabel(condition: Condition): string {
     case 'not_purchased':
       return `Bought nothing in the last ${plural(condition.days, 'day', 'days')}`
     case 'purchase_count':
-      return `Made ${COMPARISONS[condition.comparison]}${plural(condition.count, 'purchase', 'purchases')}`
+      return `Made ${
+        condition.comparison === 'less_than' ? 'fewer than' : COMPARISONS[condition.comparison]
+      } ${plural(condition.count, 'purchase', 'purchases')}`
     case 'total_spend':
-      return `Spent ${COMPARISONS[condition.comparison]}${formatLira(condition.amount_minor)} in total`
+      return `Spent ${COMPARISONS[condition.comparison]} ${formatLira(condition.amount_minor)} in total`
   }
 }
 
@@ -47,7 +82,11 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   unsupported_brief: 'This is not a campaign brief',
   unsupported_condition: 'This audience cannot be selected',
+  unsupported_currency: 'Only Turkish lira is supported',
   missing_audience: 'Who should get this campaign?',
+  missing_period: 'In which period?',
+  missing_comparison: 'At least or exactly?',
+  missing_currency: 'In which currency?',
   refused: 'The model declined this brief',
   invalid_answer: 'No usable answer after several tries',
   api_unavailable: 'The AI service cannot be reached',
@@ -58,7 +97,10 @@ const REASONS: Record<string, string> = {
   retries_exhausted: 'Provider error, all retries used',
   permanent_error: 'Rejected by the provider, such as an invalid number',
   outcome_unknown: 'Outcome unknown, the provider never confirmed',
+  time_limit_reached: 'Not accepted within 30 minutes',
+  invalid_message: 'The message could not be built',
   consent_withdrawn: 'Consent withdrawn',
+  consent_withdrawn_outcome_unknown: 'Consent withdrawn, an earlier attempt may have arrived',
   no_consent_record: 'No consent record',
 }
 

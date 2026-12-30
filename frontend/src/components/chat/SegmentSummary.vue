@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Segment } from '../../api/types'
-import { conditionLabel, plural } from '../../domain/labels'
+import { conditionLabels, plural } from '../../domain/labels'
 
 defineProps<{ segment: Segment }>()
 </script>
@@ -17,9 +17,7 @@ defineProps<{ segment: Segment }>()
         {{ segment.conditions.length > 1 ? 'all of these conditions' : 'this condition' }}:
       </p>
       <ul>
-        <li v-for="condition in segment.conditions" :key="condition.type">
-          {{ conditionLabel(condition) }}
-        </li>
+        <li v-for="label in conditionLabels(segment.conditions)" :key="label">{{ label }}</li>
       </ul>
     </template>
     <p class="consent">

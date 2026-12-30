@@ -83,7 +83,8 @@ export interface Segment {
   recipients: PerChannel
 }
 
-export type Comparison = 'at_least' | 'at_most' | 'exactly'
+/** `more_than` and `less_than` exclude the value itself. */
+export type Comparison = 'more_than' | 'at_least' | 'less_than' | 'at_most' | 'exactly'
 
 export type Condition =
   | { type: 'city'; cities: string[] }
@@ -148,6 +149,14 @@ export interface RetryInfo {
 export type ProblemKind =
   | 'unsupported_brief'
   | 'unsupported_condition'
+  /** An amount in another currency than Turkish lira. */
+  | 'unsupported_currency'
+  /** A cart or purchase condition without a period. */
+  | 'missing_period'
+  /** "3 purchases" could mean at least or exactly 3. */
+  | 'missing_comparison'
+  /** An amount in the audience without a currency. */
+  | 'missing_currency'
   | 'missing_audience'
   | 'refused'
   | 'invalid_answer'
@@ -158,7 +167,7 @@ export interface Problem {
   kind: ProblemKind
   /** One sentence for the marketer. */
   message: string
-  /** The conditions that are not supported, by name. Empty for the other kinds. */
+  /** The parts of the audience the problem is about, in the words of the brief. Can be empty. */
   conditions: string[]
   can_retry: boolean
 }

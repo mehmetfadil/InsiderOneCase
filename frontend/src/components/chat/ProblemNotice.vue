@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { Problem } from '../../api/types'
 import { PROBLEM_TITLES } from '../../domain/labels'
 import NoticeBox from '../ui/NoticeBox.vue'
 
-defineProps<{
+const props = defineProps<{
   problem: Problem
   /** Only the last message can still be acted on. */
   actionable: boolean
@@ -11,6 +13,10 @@ defineProps<{
   busy: boolean
 }>()
 defineEmits<{ retry: []; editBrief: [] }>()
+
+const prefix = computed(() =>
+  props.problem.kind.startsWith('unsupported_') ? 'Not supported' : 'In the brief',
+)
 </script>
 
 <template>
@@ -21,7 +27,7 @@ defineEmits<{ retry: []; editBrief: [] }>()
     <p>{{ problem.message }}</p>
     <ul v-if="problem.conditions.length">
       <li v-for="condition in problem.conditions" :key="condition">
-        Not supported: <strong>{{ condition }}</strong>
+        {{ prefix }}: <strong>{{ condition }}</strong>
       </li>
     </ul>
     <p v-if="problem.kind === 'unsupported_condition'" class="supported">
