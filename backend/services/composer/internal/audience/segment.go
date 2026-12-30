@@ -45,9 +45,11 @@ const (
 
 // The supported comparisons.
 const (
-	AtLeast = "at_least"
-	AtMost  = "at_most"
-	Exactly = "exactly"
+	MoreThan = "more_than" // without the value itself, unlike AtLeast
+	AtLeast  = "at_least"
+	LessThan = "less_than" // without the value itself, unlike AtMost
+	AtMost   = "at_most"
+	Exactly  = "exactly"
 )
 
 const (
@@ -57,7 +59,7 @@ const (
 	maxDays       = 3650
 )
 
-var operators = map[string]string{AtLeast: ">=", AtMost: "<=", Exactly: "="}
+var operators = map[string]string{MoreThan: ">", AtLeast: ">=", LessThan: "<", AtMost: "<=", Exactly: "="}
 
 // Validate rejects a rule that is incomplete or would match everyone although
 // it does not say so. The error does not repeat any value of the rule.
@@ -109,6 +111,8 @@ func validateComparison(comparison string, value *int64) error {
 		return errors.New("invalid value")
 	case comparison == AtLeast && *value == 0:
 		return errors.New("at least 0 matches everyone")
+	case comparison == LessThan && *value == 0:
+		return errors.New("less than 0 matches nobody")
 	}
 	return nil
 }

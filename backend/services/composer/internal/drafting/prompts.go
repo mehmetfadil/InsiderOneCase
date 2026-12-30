@@ -28,8 +28,15 @@ conditions: only these exist, and all of them must be true for a person:
 - city: lives in one of the cities. Use the Turkish spelling, such as İstanbul.
 - added_to_cart: added something to the cart in the last X days.
 - purchased / not_purchased: bought something / nothing in the last X days.
-- purchase_count: number of purchases ever. "More than 3" is at_least 4, "fewer than 3" is at_most 2.
-- total_spend: money spent in total, ever. Copy the token of the amount into amount. If the brief gives the amount without a currency, copy its digits. "Over" and "at least" are at_least, "under" and "at most" are at_most.
+- purchase_count: number of purchases ever.
+- total_spend: money spent in total, ever. Copy the token of the amount into amount. If the brief gives the amount without a currency, copy its digits.
+Copy the comparison of the brief exactly, for a count as for an amount, and never change the number to fit another one:
+- more_than, without the value itself: "over 500 TL", "more than 3", "500 TL üstü", "500 TL üzeri", "3'ten fazla".
+- at_least, with the value itself: "at least 500 TL", "3 or more", "en az 3", "500 TL ve üzeri".
+- less_than, without the value itself: "under 500 TL", "fewer than 3", "500 TL altı", "3'ten az".
+- at_most, with the value itself: "at most 500 TL", "up to 3", "en fazla 3", "500 TL ve altı".
+- exactly: "exactly 3", "tam 3".
+A number without any of these, such as "3 purchases" or "spent 500 TL", does not say which one is meant. Report it as unsupported.
 Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30.
 
 unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a cart or purchase condition without a period, a count or total within a period, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
@@ -98,12 +105,12 @@ var segmentSchema = json.RawMessage(`{
 			}, "required": ["type", "days"], "additionalProperties": false},
 			{"type": "object", "properties": {
 				"type": {"type": "string", "const": "purchase_count"},
-				"comparison": {"type": "string", "enum": ["at_least", "at_most", "exactly"]},
+				"comparison": {"type": "string", "enum": ["more_than", "at_least", "less_than", "at_most", "exactly"]},
 				"count": {"type": "integer"}
 			}, "required": ["type", "comparison", "count"], "additionalProperties": false},
 			{"type": "object", "properties": {
 				"type": {"type": "string", "const": "total_spend"},
-				"comparison": {"type": "string", "enum": ["at_least", "at_most", "exactly"]},
+				"comparison": {"type": "string", "enum": ["more_than", "at_least", "less_than", "at_most", "exactly"]},
 				"amount": {"type": "string"}
 			}, "required": ["type", "comparison", "amount"], "additionalProperties": false}
 		]}},

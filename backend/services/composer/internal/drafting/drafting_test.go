@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
 )
@@ -100,6 +101,21 @@ func TestReadAudience(t *testing.T) {
 				t.Errorf("got %s, want %s", got, test.want)
 			}
 		})
+	}
+}
+
+func TestComparisonsReachTheRule(t *testing.T) {
+	for _, comparison := range []string{audience.MoreThan, audience.AtLeast, audience.LessThan, audience.AtMost, audience.Exactly} {
+		if strings.Count(string(segmentSchema), `"`+comparison+`"`) != 2 {
+			t.Errorf("the schema does not offer %s for counts and amounts", comparison)
+		}
+		answer := segmentJSON("conditions", `{"type":"total_spend","comparison":"`+comparison+`","amount":"{{amount_1}}"},`+
+			`{"type":"purchase_count","comparison":"`+comparison+`","count":3}`, "", `{"token":"{{amount_1}}","role":"audience"}`)
+		found, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("500 TL, 3"))
+		if err != nil || found.Rule.Conditions[0].Comparison != comparison || found.Rule.Conditions[1].Comparison != comparison ||
+			*found.Rule.Conditions[0].AmountMinor != 500_00 || *found.Rule.Conditions[1].Count != 3 {
+			t.Errorf("%s: got %+v, %v", comparison, found.Rule, err)
+		}
 	}
 }
 

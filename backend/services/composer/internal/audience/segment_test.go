@@ -61,6 +61,12 @@ func TestSegments(t *testing.T) {
 		{"at least 2 purchases", Rule{Conditions: []Condition{{Type: PurchaseCount, Comparison: AtLeast, Count: ptr(2)}}}, 1, nil, []string{"buyer"}},
 		{"no purchase ever", Rule{Conditions: []Condition{{Type: PurchaseCount, Comparison: Exactly, Count: ptr(0)}}}, 2, []string{"cart"}, nil},
 		{"spent at least 500 TL", Rule{Conditions: []Condition{{Type: TotalSpend, Comparison: AtLeast, AmountMinor: ptr(500_00)}}}, 1, nil, []string{"buyer"}},
+		{"spent more than 500 TL", Rule{Conditions: []Condition{{Type: TotalSpend, Comparison: MoreThan, AmountMinor: ptr(500_00)}}}, 0, nil, nil},
+		{"spent more than 499.99 TL", Rule{Conditions: []Condition{{Type: TotalSpend, Comparison: MoreThan, AmountMinor: ptr(499_99)}}}, 1, nil, []string{"buyer"}},
+		{"spent less than 499.99 TL", Rule{Conditions: []Condition{{Type: TotalSpend, Comparison: LessThan, AmountMinor: ptr(499_99)}}}, 2, []string{"cart"}, nil},
+		{"more than 1 purchase", Rule{Conditions: []Condition{{Type: PurchaseCount, Comparison: MoreThan, Count: ptr(1)}}}, 1, nil, []string{"buyer"}},
+		{"fewer than 2 purchases", Rule{Conditions: []Condition{{Type: PurchaseCount, Comparison: LessThan, Count: ptr(2)}}}, 3, []string{"cart", "old"}, []string{"old"}},
+		{"at most 2 purchases", Rule{Conditions: []Condition{{Type: PurchaseCount, Comparison: AtMost, Count: ptr(2)}}}, 4, []string{"cart", "old"}, []string{"buyer", "old"}},
 		{"spent at most 499.99 TL", Rule{Conditions: []Condition{{Type: TotalSpend, Comparison: AtMost, AmountMinor: ptr(499_99)}}}, 3, []string{"cart", "old"}, []string{"old"}},
 	}
 	for _, test := range tests {
@@ -103,6 +109,7 @@ func TestInvalidRules(t *testing.T) {
 		"no count":                  one(Condition{Type: PurchaseCount, Comparison: AtLeast}),
 		"unknown comparison":        one(Condition{Type: PurchaseCount, Comparison: "> 0 OR true", Count: ptr(1)}),
 		"at least 0 purchases":      one(Condition{Type: PurchaseCount, Comparison: AtLeast, Count: ptr(0)}),
+		"fewer than 0 purchases":    one(Condition{Type: PurchaseCount, Comparison: LessThan, Count: ptr(0)}),
 		"at least 0 TL":             one(Condition{Type: TotalSpend, Comparison: AtLeast, AmountMinor: ptr(0)}),
 	} {
 		if rule.Validate() == nil {

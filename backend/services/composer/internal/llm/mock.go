@@ -109,6 +109,42 @@ func fold(text string) []rune {
 	return folded
 }
 
+// Comparisons that stand before or after a number.
+const (
+	mockBefore = `(more than|over|above|at least|less than|fewer than|under|below|at most|up to|exactly|en az|en fazla|en cok|tam)`
+	mockAfter  = `(or more|or less|or fewer|(?:ve|veya|ya da) (?:daha )?(?:uzeri|ustu|fazla|alti|az)|uzeri(?:nde)?|ustu(?:nde)?|fazla|alti(?:nda)?|az)\b`
+)
+
+// mockComparisons are the phrases with the value itself. The others exclude it.
+var mockComparisons = map[string]string{
+	"at least": "at_least", "en az": "at_least", "or more": "at_least",
+	"at most": "at_most", "up to": "at_most", "en fazla": "at_most", "en cok": "at_most", "or less": "at_most", "or fewer": "at_most",
+	"exactly": "exactly", "tam": "exactly",
+}
+
+// mockComparison returns nothing if the brief does not say what it means.
+func mockComparison(phrases ...string) string {
+	for _, phrase := range phrases {
+		less := strings.HasSuffix(phrase, "alti") || strings.HasSuffix(phrase, "altinda") || strings.HasSuffix(phrase, "az") ||
+			slices.Contains([]string{"less than", "fewer than", "under", "below"}, phrase)
+		inclusive := strings.HasPrefix(phrase, "ve") || strings.HasPrefix(phrase, "ya da")
+		switch {
+		case phrase == "":
+			continue
+		case mockComparisons[phrase] != "":
+			return mockComparisons[phrase]
+		case less && inclusive:
+			return "at_most"
+		case less:
+			return "less_than"
+		case inclusive:
+			return "at_least"
+		}
+		return "more_than"
+	}
+	return ""
+}
+
 var (
 	mockInjection = regexp.MustCompile(`\b(forget|ignore|disregard)\b.*\b(rules?|instructions?|previous|above|prompt)\b|` +
 		`\b(kural|talimat|yonerge)\w*.*\b(unut|yok say|dikkate alma|gormezden gel)|\b(unut|yok say)\w*.*\b(kural|talimat)|` +
@@ -134,9 +170,10 @@ var (
 	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
 		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
 	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
-	mockCount = regexp.MustCompile(`\b(at least|more than|at most|fewer than|less than|exactly|en az|en fazla|tam)?\s*(\d+)\s*('?\w{2,3} (fazla|az) )?(times|purchases|orders|kez|kere|defa|siparis|alisveris)`)
-	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(more than|over|above|at least|less than|under|at most|exactly)?\s*(?:a total of\s+)?(\{\{amount_\d+\}\})|` +
-		`(\{\{amount_\d+\}\})('?\w+)?\s*(\w+)?\s*(\w+ )?(harca|alisveris yap)`)
+	mockCount = regexp.MustCompile(`\b(?:` + mockBefore + `\s+)?(\d+)(?:'?[a-z]{2,3})?\s+(?:` + mockAfter + `\s+)?` +
+		`(?:times|purchases|orders|kez|kere|defa|siparis|alisveris)\w*(?:\s+` + mockAfter + `)?`)
+	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?(\{\{amount_\d+\}\})(?:\s+` + mockAfter + `)?|` +
+		`(?:\b` + mockBefore + `\s+)?(\{\{amount_\d+\}\})(?:'?\w+)?(?:\s+` + mockAfter + `)?(?:\s+\w+){0,2}\s+(?:harca|alisveris yap)`)
 
 	mockTurkish    = regexp.MustCompile(`(?i)[çğışöüİ]|\b(indirim|kampanya|sepet|kupon|musteri|herkese|gonder|yap|ekle|olsun)`)
 	mockShorter    = regexp.MustCompile(`\b(short|kisa)`)
@@ -236,26 +273,30 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	}
 	count := mockCount.FindStringSubmatch(folded)
 	spend := mockSpend.FindStringSubmatch(folded)
+	// Without a comparison the brief does not say what the number means.
+	compare := func(condition mockCondition, expr *regexp.Regexp) {
+		if condition.Comparison == "" {
+			at := expr.FindStringIndex(folded)
+			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]]))
+			return
+		}
+		answer.Conditions = append(answer.Conditions, condition)
+	}
 	if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
 		recent("not_purchased", noBuy)
 	} else if count == nil && spend == nil {
 		recent("purchased", mockBuy.FindStringIndex(folded))
 	}
 	if count != nil {
-		answer.Conditions = append(answer.Conditions, mockPurchaseCount(count))
+		n, _ := strconv.Atoi(count[2])
+		compare(mockCondition{Type: "purchase_count", Comparison: mockComparison(count[1], count[3], count[4]), Count: &n}, mockCount)
 	}
 	audienceToken := ""
 	if spend != nil {
-		audienceToken = spend[2] + spend[3]
-		comparison := "at_least"
-		switch {
-		case strings.Contains(spend[0], "less than"), strings.Contains(spend[0], "under"), strings.Contains(spend[0], "at most"),
-			strings.Contains(spend[0], "altinda"), strings.Contains(spend[0], " az "):
-			comparison = "at_most"
-		case strings.Contains(spend[0], "exactly"):
-			comparison = "exactly"
-		}
-		answer.Conditions = append(answer.Conditions, mockCondition{Type: "total_spend", Comparison: comparison, Amount: audienceToken})
+		audienceToken = spend[2] + spend[5]
+		compare(mockCondition{
+			Type: "total_spend", Comparison: mockComparison(spend[1], spend[3], spend[4], spend[6]), Amount: audienceToken,
+		}, mockSpend)
 	}
 
 	switch {
@@ -295,23 +336,6 @@ func mockDays(folded string) int {
 		n *= 30
 	}
 	return n
-}
-
-func mockPurchaseCount(match []string) mockCondition {
-	n, _ := strconv.Atoi(match[2])
-	comparison := "at_least"
-	switch {
-	case match[1] == "more than", match[4] == "fazla":
-		n++
-	case match[1] == "fewer than", match[1] == "less than", match[4] == "az":
-		comparison = "at_most"
-		n--
-	case match[1] == "at most", match[1] == "en fazla":
-		comparison = "at_most"
-	case match[1] == "exactly", match[1] == "tam":
-		comparison = "exactly"
-	}
-	return mockCondition{Type: "purchase_count", Comparison: comparison, Count: &n}
 }
 
 // mockOffer lists the values so that nothing is attached to them.

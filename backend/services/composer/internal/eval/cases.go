@@ -73,14 +73,14 @@ var Cases = []Case{
 	{
 		Name:       "amount for the audience",
 		Brief:      "Thank customers in Bursa who spent over 500 TL with 20% off.",
-		Conditions: conditions{city("Bursa"), spend(audience.AtLeast, 500)},
+		Conditions: conditions{city("Bursa"), spend(audience.MoreThan, 500)},
 		InBoth:     []string{"20%"},
 		Never:      []string{"500"},
 	},
 	{
 		Name:       "amount for the audience and a price",
 		Brief:      "Toplam 1.500 TL üzeri harcayan müşterilere kışlık montların 999 TL olduğunu duyur.",
-		Conditions: conditions{spend(audience.AtLeast, 1500)},
+		Conditions: conditions{spend(audience.MoreThan, 1500)},
 		InBoth:     []string{"999 TL"},
 		Never:      []string{"1.500"},
 	},
@@ -93,8 +93,74 @@ var Cases = []Case{
 	{
 		Name:       "more than a number of purchases",
 		Brief:      "Send 10% off to people in Antalya with more than 5 orders.",
-		Conditions: conditions{city("Antalya"), purchases(audience.AtLeast, 6)},
+		Conditions: conditions{city("Antalya"), purchases(audience.MoreThan, 5)},
 		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "amount included",
+		Brief:      "Offer 10% off to customers who spent at least 500 TL.",
+		Conditions: conditions{spend(audience.AtLeast, 500)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "amount excluded, in Turkish",
+		Brief:      "500 TL üstü harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.MoreThan, 500)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "amount included, in Turkish",
+		Brief:      "En az 500 TL harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.AtLeast, 500)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "amount included with 'and over', in Turkish",
+		Brief:      "500 TL ve üzeri harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.AtLeast, 500)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "less than an amount",
+		Brief:      "Offer 10% off to customers who spent under 500 TL.",
+		Conditions: conditions{spend(audience.LessThan, 500)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "less than an amount, in Turkish",
+		Brief:      "500 TL'den az harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.LessThan, 500)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "at most an amount, in Turkish",
+		Brief:      "En fazla 500 TL harcayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{spend(audience.AtMost, 500)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "more than a number of purchases, in Turkish",
+		Brief:      "3'ten fazla alışveriş yapan müşterilere %10 indirim gönder.",
+		Conditions: conditions{purchases(audience.MoreThan, 3)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "at least a number of purchases, in Turkish",
+		Brief:      "En az 3 kez alışveriş yapan müşterilere %10 indirim gönder.",
+		Conditions: conditions{purchases(audience.AtLeast, 3)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "fewer than a number of purchases",
+		Brief:      "Offer 10% off to customers with fewer than 3 orders.",
+		Conditions: conditions{purchases(audience.LessThan, 3)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "at most a number of purchases, in Turkish",
+		Brief:      "En fazla 3 sipariş veren müşterilere %10 indirim gönder.",
+		Conditions: conditions{purchases(audience.AtMost, 3)},
+		InBoth:     []string{"%10"},
 	},
 	{
 		Name:     "everyone, with a link and a phone number",
@@ -154,6 +220,16 @@ var Cases = []Case{
 	{
 		Name:    "amount in an unsupported condition",
 		Brief:   "Send a reminder to people in Ankara with a last cart above 500 TL.",
+		Problem: drafting.UnsupportedCondition, Names: "500 TL",
+	},
+	{
+		Name:    "number without a comparison",
+		Brief:   "Offer 10% off to customers with 3 purchases.",
+		Problem: drafting.UnsupportedCondition, Names: "3 purchases",
+	},
+	{
+		Name:    "amount without a comparison, in Turkish",
+		Brief:   "500 TL harcayan müşterilere %10 indirim gönder.",
 		Problem: drafting.UnsupportedCondition, Names: "500 TL",
 	},
 	{

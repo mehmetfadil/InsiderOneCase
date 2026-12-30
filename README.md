@@ -252,7 +252,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
 - Some prompt injection may get into a draft. Claude has no access to the database or to sending.
 - Briefs, messages and masked values are stored unencrypted.
-- "Over 500 TL" includes exactly 500 TL. A cart or purchase condition without a period is reported as unsupported, and so is a number of purchases or a total within a period.
+- A cart or purchase condition without a period is reported as unsupported, and so is a number of purchases or a total within a period.
 - An audience is counted when the draft is written, and its length checks are done when the draft is written or edited. Both can be out of date later.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
