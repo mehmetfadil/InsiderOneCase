@@ -170,7 +170,7 @@ In `composer`, consent changes and approved messages have separate publishers. W
 
 **Alternative:** One call for both. Not chosen: the content would be written before the segment is validated.
 
-A follow-up message is a single call that gets the current texts and the message, both masked. It can change only the texts: its answer has no place for an audience, and a request for another one is reported to the marketer. If a follow-up fails for good or is cancelled, the previous draft stays valid. If a changed brief fails, the older drafts cannot be used any more, because they belong to another brief.
+A follow-up message is a single call that gets the current texts and the message, both masked. It can change only the texts: its answer has no place for an audience, and a request for another one is reported to the marketer. A follow-up that is not understood changes nothing: it stops with `not_understood` and asks for other words. If a follow-up fails for good or is cancelled, the previous draft stays valid. If a changed brief fails, the older drafts cannot be used any more, because they belong to another brief.
 
 **Trade-off:** Two calls per generation, and the streamed draft can still fail validation. Claude does not see earlier follow-ups, so "undo that" does not work.
 

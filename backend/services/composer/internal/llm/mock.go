@@ -573,10 +573,8 @@ func mockRewrite(in mockInput) mockRewriteAnswer {
 		answer.Result = "unchanged"
 	case mockUnrelated.MatchString(folded) || strings.TrimSpace(request) == "":
 		answer.Result = "unrelated"
-	case turkish:
-		answer.EmailSubject = "{{first_name}}, son bir hatırlatma"
 	default:
-		answer.EmailSubject = "{{first_name}}, one last reminder"
+		answer.Result = "not_understood"
 	}
 
 	for _, t := range in.Tokens {

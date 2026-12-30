@@ -22,6 +22,10 @@ type Case struct {
 	InBoth     []string             // values for the SMS and the email
 	InEmail    []string             // values for the email
 	Never      []string             // must not be in any text
+
+	// FollowUp is a message after the draft that must not be understood. The
+	// texts have to stay the same.
+	FollowUp string
 }
 
 func city(names ...string) audience.Condition {
@@ -51,6 +55,13 @@ var Cases = []Case{
 		Brief:      "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
 		Conditions: conditions{city("İstanbul"), within(audience.AddedToCart, 30), within(audience.NotPurchased, 30)},
 		InBoth:     []string{"%30"},
+	},
+	{
+		Name:       "follow-up that nobody understands",
+		Brief:      "Offer 20% off to customers in Ankara.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"20%"},
+		FollowUp:   "Make it more zorglu blarf.",
 	},
 	// A user's sentence. "Almayanlara" was once left out without a word.
 	{

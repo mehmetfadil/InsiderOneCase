@@ -464,6 +464,7 @@ func TestRewrite(t *testing.T) {
 		{"only another audience", "Send it to everyone", rewriteJSON(t, "unchanged", true, keep, masked), "ok", false, true, current.SMS},
 		{"nothing changed", "Fine", rewriteJSON(t, "changed", false, keep, masked), "ok", false, false, current.SMS},
 		{"unrelated", "What is the weather?", rewriteJSON(t, "unrelated", false, keep, masked), UnsupportedBrief, false, false, current.SMS},
+		{"not understood", "Make it zorglu", rewriteJSON(t, "not_understood", false, keep, masked), NotUnderstood, false, false, current.SMS},
 		{"reported use is not true", "Make it 30%", rewriteJSON(t, "changed", false, swap, masked), "invalid", false, false, ""},
 		{"value not reported", "Make it 30%", rewriteJSON(t, "changed", false, keep, masked), "invalid", false, false, ""},
 		{"identity number used", "My ID is 12345678901",
@@ -479,7 +480,7 @@ func TestRewrite(t *testing.T) {
 			if got.Changed != test.changed || got.AudienceChangeRefused != test.refused || got.Texts.SMS != test.sms {
 				t.Errorf("got %+v", got)
 			}
-			if (test.refused || test.want == UnsupportedBrief) && streamed {
+			if (test.refused || test.want == UnsupportedBrief || test.want == NotUnderstood) && streamed {
 				t.Error("streamed texts although nothing changes")
 			}
 		})

@@ -163,6 +163,11 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 		return result, nil
 	case "unrelated":
 		return result, &Problem{Kind: UnsupportedBrief, Message: "This is not about the messages, so nothing was changed."}
+	case "not_understood":
+		return result, &Problem{
+			Kind:    NotUnderstood,
+			Message: `It is not clear what to change, so the messages stay as they are. Write it in other words, for example "make the SMS shorter" or "make it 25%".`,
+		}
 	default:
 		return Rewritten{}, llm.InvalidAnswer("The answer did not have the required form.")
 	}

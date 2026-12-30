@@ -98,7 +98,7 @@ AI:
 - Nothing about the audience is dropped silently. What was not understood stops the brief with its own problem, which names the words. The mock LLM accounts for every word of the audience, and the backend rejects an answer that has no condition for a cart, a purchase or not buying that the brief clearly mentions.
 - A number of purchases or a total without a comparison ("3 purchases") also stops with its own problem, which asks for "at least" or "exactly", and so does an audience amount without a currency ("over 900"), which asks for the amount in TL. Several such problems in one brief are reported together.
 - The backend finds an amount in another currency before the Claude call, and Claude is not called. This is a problem of its own kind, with the message that only Turkish lira is supported.
-- A follow-up message changes only the texts, never the audience, and is masked like the brief. If it fails or is cancelled, the previous draft stays valid. If a changed brief fails, older drafts cannot be approved.
+- A follow-up message changes only the texts, never the audience, and is masked like the brief. If it is not understood, nothing changes and the marketer is asked for other words. If it fails or is cancelled, the previous draft stays valid. If a changed brief fails, older drafts cannot be approved.
 - "Everyone" needs a brief that clearly says so and Claude reporting it explicitly; reject an empty rule without that report. Before approval the marketer sees "everyone" and the number of people. A brief without an audience is not retried: ask the marketer for one.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 

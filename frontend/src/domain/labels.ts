@@ -1,4 +1,4 @@
-import type { CampaignStatus, Comparison, Condition, ProblemKind } from '../api/types'
+import type { CampaignStatus, Comparison, Condition, Problem, ProblemKind } from '../api/types'
 
 export function formatNumber(value: number): string {
   return value.toLocaleString('en-US')
@@ -84,7 +84,7 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   unsupported_brief: 'This is not a campaign brief',
   unsupported_condition: 'This audience cannot be selected',
-  not_understood: 'Part of the brief was not understood',
+  not_understood: 'This was not understood',
   unsupported_currency: 'An amount is in another currency',
   unclear_amount: 'An amount is not clear',
   missing_audience: 'Who should get this campaign?',
@@ -100,6 +100,11 @@ export const PROBLEM_TITLES: Record<ProblemKind, string> = {
 /** Introduces the words of the marketer that a problem is about, in a brief or a follow-up. */
 export function problemPrefix(kind: ProblemKind): string {
   return kind.startsWith('unsupported_') ? 'Not supported' : 'You wrote'
+}
+
+/** Whether it helps to list the conditions an audience can have. Not for a follow-up. */
+export function isAboutConditions({ kind, conditions }: Problem): boolean {
+  return kind === 'unsupported_condition' || (kind === 'not_understood' && conditions.length > 0)
 }
 
 const REASONS: Record<string, string> = {

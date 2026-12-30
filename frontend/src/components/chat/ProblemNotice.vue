@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Problem } from '../../api/types'
-import { problemPrefix, PROBLEM_TITLES } from '../../domain/labels'
+import { isAboutConditions, problemPrefix, PROBLEM_TITLES } from '../../domain/labels'
 import NoticeBox from '../ui/NoticeBox.vue'
 
 defineProps<{
@@ -24,10 +24,7 @@ defineEmits<{ retry: []; editBrief: [] }>()
         {{ problemPrefix(problem.kind) }}: <strong>{{ condition }}</strong>
       </li>
     </ul>
-    <p
-      v-if="problem.kind === 'unsupported_condition' || problem.kind === 'not_understood'"
-      class="supported"
-    >
+    <p v-if="isAboutConditions(problem)" class="supported">
       An audience can use city, days since adding to cart or buying, number of purchases, and total
       spend in Turkish lira.
     </p>

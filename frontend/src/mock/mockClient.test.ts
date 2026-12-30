@@ -121,6 +121,21 @@ it('keeps the draft when a follow-up has an unclear amount', async () => {
   expect(store.blockers).toEqual([])
 })
 
+it('keeps the draft and asks for other words when a follow-up is not understood', async () => {
+  const store = await start(CART_BRIEF)
+  await vi.advanceTimersByTimeAsync(10_000)
+  const before = store.draft
+  await settle(store.sendMessage('Make it friendlier'))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(store.campaign?.turns[1]).toMatchObject({
+    status: 'stopped',
+    content: null,
+    problem: { kind: 'not_understood', conditions: [], can_retry: false },
+  })
+  expect(store.draft).toEqual(before)
+  expect(store.blockers).toEqual([])
+})
+
 it('stops at a missing period instead of assuming one', async () => {
   const store = await start('Offer 10% off to people in Bursa with something in their cart.')
   await vi.advanceTimersByTimeAsync(3000)

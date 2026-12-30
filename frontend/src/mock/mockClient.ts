@@ -162,7 +162,17 @@ export function createMockClient(): MockClient {
         save(campaign)
         return
       }
-      stream(campaign, turn, rewriteMessages(previous, turn.message, brief.message), invalid, failures)
+      const texts = rewriteMessages(previous, turn.message, brief.message)
+      if (!texts) {
+        return stop(campaign, turn, {
+          kind: 'not_understood',
+          message:
+            'It is not clear what to change, so the messages stay as they are. Write it in other words, for example "make the SMS shorter".',
+          conditions: [],
+          can_retry: false,
+        })
+      }
+      stream(campaign, turn, texts, invalid, failures)
       return
     }
 

@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest'
 
 import type { Comparison, Condition } from '../api/types'
-import { conditionLabels, problemPrefix, PROBLEM_TITLES, reasonLabel } from './labels'
+import {
+  conditionLabels,
+  isAboutConditions,
+  problemPrefix,
+  PROBLEM_TITLES,
+  reasonLabel,
+} from './labels'
 
 const count = (comparison: Comparison, value: number): Condition => ({
   type: 'purchase_count',
@@ -53,8 +59,13 @@ it('does not call an unclear amount unsupported', () => {
 })
 
 it('asks about words that were not understood without calling them unsupported', () => {
-  expect(PROBLEM_TITLES.not_understood).toBe('Part of the brief was not understood')
+  expect(PROBLEM_TITLES.not_understood).toBe('This was not understood')
   expect(problemPrefix('not_understood')).toBe('You wrote')
+
+  const problem = { kind: 'not_understood', message: '', can_retry: false } as const
+  expect(isAboutConditions({ ...problem, conditions: ['loyal'] })).toBe(true)
+  // A follow-up cannot change the audience.
+  expect(isAboutConditions({ ...problem, conditions: [] })).toBe(false)
 })
 
 it('has a text for every reason of the delivery service', () => {
