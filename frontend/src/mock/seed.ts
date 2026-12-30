@@ -25,6 +25,10 @@ export const DEMO_BRIEFS = [
     label: 'Answer that needs retries',
     brief: 'Offer 10% off to people in Bursa who filled their cart in the last 30 days. (demo: retry)',
   },
+  {
+    label: 'Audience that grows before approval',
+    brief: 'Offer 10% off to people in Ankara who filled their cart in the last 30 days. (demo: grow)',
+  },
 ]
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()

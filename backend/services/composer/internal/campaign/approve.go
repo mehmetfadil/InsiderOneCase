@@ -24,6 +24,25 @@ func blocked(message string) error {
 	return &actionError{http.StatusConflict, "approval_blocked", message}
 }
 
+// audienceGrew refuses an approval that would send more messages on a channel
+// than the marketer was shown. It returns nil if there are not more.
+func audienceGrew(shown, now audience.Recipients) error {
+	var changes []string
+	for _, channel := range []struct {
+		name       string
+		shown, now int
+	}{{"SMS", shown.SMS, now.SMS}, {"Email", shown.Email, now.Email}} {
+		if channel.now > channel.shown {
+			changes = append(changes, fmt.Sprintf("%s: %d messages instead of %d.", channel.name, channel.now, channel.shown))
+		}
+	}
+	if changes == nil {
+		return nil
+	}
+	return &actionError{http.StatusConflict, "audience_grew",
+		"The audience has grown since you last saw it. " + strings.Join(changes, " ") + " Nothing was sent. Check the new numbers and approve again."}
+}
+
 // approve locks the campaign and starts the sending. An approved campaign is
 // returned as it is, so that a second click sends nothing again.
 func (a actions) approve(ctx context.Context, id, version int64) (*Campaign, error) {
@@ -67,12 +86,18 @@ func (a actions) tryApprove(ctx context.Context, id, version int64) (c *Campaign
 			return err
 		}
 		checks := compare(texts, people, brief.brief.Tokens)
-		refused = checkPeople(texts, people, checks)
-		if refused != nil && reflect.DeepEqual(checks, draft.Checks) {
+		// First, because the new counts are saved below: with another reason, the
+		// marketer would not learn about them.
+		grew := audienceGrew(brief.Segment.Recipients, segment.Recipients)
+		if refused = grew; refused == nil {
+			refused = checkPeople(texts, people, checks)
+		}
+		if refused != nil && grew == nil && reflect.DeepEqual(checks, draft.Checks) {
 			return refused
 		}
 
-		// Also saved after a refusal, so that the marketer sees who is over a limit now.
+		// Also saved after a refusal, so that the marketer sees the new counts and
+		// who is over a limit now. The next approval is compared with these counts.
 		brief.Segment, draft.Checks = &segment, checks
 		c.Version++
 		if refused == nil {

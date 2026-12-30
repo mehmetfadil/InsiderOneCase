@@ -6,7 +6,7 @@ import { campaignTotals } from '../domain/stats'
 import { useCampaignStore } from '../stores/campaigns'
 import { useStatsStore } from '../stores/stats'
 import { createMockClient, type MockClient } from './mockClient'
-import { CART_BRIEF } from './seed'
+import { CART_BRIEF, DEMO_BRIEFS } from './seed'
 
 let client: MockClient
 
@@ -95,6 +95,17 @@ it('does not approve the older draft after a changed brief fails', async () => {
   expect(store.campaign?.status).toBe('stopped')
   expect(await settle(store.approve())).toBe(false)
   expect(store.campaign?.status).toBe('stopped')
+})
+
+it('asks again once when the audience grew', async () => {
+  const store = await start(DEMO_BRIEFS.find(({ label }) => label.includes('grows'))!.brief)
+  await vi.advanceTimersByTimeAsync(10_000)
+  const before = store.campaign!.turns[0]!.segment!.recipients
+  expect(await settle(store.approve())).toBe(false)
+  expect(store.actionError).toContain(`SMS: ${before.sms + 12} messages instead of ${before.sms}.`)
+  expect(store.campaign?.turns[0]?.segment?.recipients.sms).toBe(before.sms + 12)
+  expect(store.campaign?.status).toBe('draft')
+  expect(await settle(store.approve())).toBe(true)
 })
 
 it('stops at a missing period instead of assuming one', async () => {

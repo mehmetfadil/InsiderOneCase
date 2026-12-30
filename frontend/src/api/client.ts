@@ -45,7 +45,10 @@ export interface ApiClient {
    */
   cancel(id: number, version: number): Promise<Campaign>
   saveContent(id: number, version: number, texts: MessageTexts): Promise<Campaign>
-  /** Approving again returns the approved campaign and sends nothing twice. */
+  /**
+   * Approving again returns the approved campaign and sends nothing twice. Fails once with
+   * `audience_grew` if there would be more messages than `version` showed.
+   */
   approve(id: number, version: number): Promise<Campaign>
 
   /** Watches the list and, if given, one campaign. */

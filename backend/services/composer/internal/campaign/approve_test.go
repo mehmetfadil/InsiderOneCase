@@ -147,25 +147,75 @@ func TestApprovalIsBlockedByTheTexts(t *testing.T) {
 	f.must(f.approve(ctx, c.ID, c.Version))
 }
 
+func (f fixture) setConsent(userID int64, channel string, granted bool) {
+	f.t.Helper()
+	if _, err := audience.SetConsent(ctx, f.store.db, userID, channel, granted); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// More messages than the marketer was shown need another approval.
+func TestApprovalAsksAgainWhenTheAudienceGrew(t *testing.T) {
+	f := setup(t, nil)
+	c := f.draft(goodTexts) // for 2 SMS and 1 email
+	f.setConsent(2, events.ChannelEmail, true)
+	f.setConsent(1, events.ChannelSMS, false) // fewer SMS do not make up for it
+	_, err := f.approve(ctx, c.ID, c.Version)
+	f.refused("audience_grew", err)
+	if message := fmt.Sprint(err); !strings.Contains(message, "Email: 2 messages instead of 1.") || strings.Contains(message, "SMS") {
+		t.Errorf("message: %s", message)
+	}
+	refreshed := f.notApproved(c.ID)
+	if got := *refreshed.Summary().Recipients; got != (audience.Recipients{SMS: 1, Email: 2}) || refreshed.Version != c.Version+1 {
+		t.Errorf("shown now: %+v, version %d", got, refreshed.Version)
+	}
+	// The second click of a double click has not seen the new numbers.
+	_, err = f.approve(ctx, c.ID, c.Version)
+	f.refused("stale_version", err)
+
+	// It grew again.
+	f.setConsent(1, events.ChannelSMS, true)
+	_, err = f.approve(ctx, c.ID, refreshed.Version)
+	f.refused("audience_grew", err)
+	refreshed = f.notApproved(c.ID)
+
+	c = f.must(f.approve(ctx, c.ID, refreshed.Version))
+	if c.Status != Approved || len(f.approvedMessages()) != 4 {
+		t.Errorf("status %s, messages: %+v", c.Status, f.approvedMessages())
+	}
+}
+
 // The draft was fine when it was saved, but the people changed since then.
 func TestApprovalChecksTheCurrentPeople(t *testing.T) {
 	f := setup(t, nil)
-	c := f.draft(drafting.Texts{SMS: "{{first_name}}" + strings.Repeat("a", 145), EmailSubject: "b", EmailBody: "c"})
-	if _, err := audience.SetConsent(ctx, f.store.db, 3, events.ChannelSMS, true); err != nil { // Muhammedabdullah
-		t.Fatal(err)
-	}
+	long := drafting.Texts{SMS: "{{first_name}}" + strings.Repeat("a", 145), EmailSubject: "b", EmailBody: "c"}
+	c := f.draft(long)
+	f.setConsent(3, events.ChannelSMS, true) // Muhammedabdullah
+	// The growth comes first, or the marketer would not learn about it. The same
+	// answer also has who is over the limit.
 	_, err := f.approve(ctx, c.ID, c.Version)
-	f.refused("approval_blocked", err)
-	// The marketer now sees who is over the limit.
+	f.refused("audience_grew", err)
 	refreshed := f.notApproved(c.ID)
 	if over := refreshed.CurrentDraft().Checks.SMS.OverLimit; len(over) != 1 || over[0].FirstName != "Muhammedabdullah" || refreshed.Version != c.Version+1 {
 		t.Errorf("over the limit: %+v, version %d", over, refreshed.Version)
 	}
+	_, err = f.approve(ctx, c.ID, refreshed.Version)
+	f.refused("approval_blocked", err)
 
-	c = f.must(f.saveContent(ctx, c.ID, refreshed.Version, goodTexts))
-	if _, err := audience.SetConsent(ctx, f.store.db, 1, events.ChannelEmail, false); err != nil {
-		t.Fatal(err)
+	// The same number of messages, but for other people.
+	f.setConsent(3, events.ChannelSMS, false)
+	c = f.must(f.saveContent(ctx, c.ID, refreshed.Version, long))
+	f.setConsent(3, events.ChannelSMS, true)
+	_, err = f.approve(ctx, c.ID, c.Version)
+	f.refused("approval_blocked", err)
+	refreshed = f.notApproved(c.ID)
+	if over := refreshed.CurrentDraft().Checks.SMS.OverLimit; len(over) != 1 || refreshed.Version != c.Version+1 {
+		t.Errorf("over the limit: %+v, version %d", over, refreshed.Version)
 	}
+
+	// Fewer messages need no second approval.
+	c = f.must(f.saveContent(ctx, c.ID, refreshed.Version, goodTexts))
+	f.setConsent(1, events.ChannelEmail, false)
 	c = f.must(f.approve(ctx, c.ID, c.Version))
 	if got := *c.Summary().Recipients; got != (audience.Recipients{SMS: 3, Email: 0}) || len(f.approvedMessages()) != 3 {
 		t.Errorf("targeted: %+v, messages: %+v", got, f.approvedMessages())

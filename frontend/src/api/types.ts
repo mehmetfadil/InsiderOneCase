@@ -208,8 +208,16 @@ export type ErrorCode =
   | 'stale_version'
   /** Approved campaigns cannot be changed. */
   | 'locked'
-  /** Someone is over a limit, or a text is empty or has an unknown variable. */
+  /**
+   * Someone is over a limit, or a text is empty or has an unknown variable. The saved campaign
+   * can have new counts and checks.
+   */
   | 'approval_blocked'
+  /**
+   * Approving would send more messages on a channel than the campaign showed. The new counts are
+   * saved, `error` names the old and the new ones, and the marketer has to approve again.
+   */
+  | 'audience_grew'
   | 'internal'
   /** Made by the client: no usable answer arrived. */
   | 'unreachable'
