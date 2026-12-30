@@ -3,7 +3,14 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -13,13 +20,16 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/campaign"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/eval"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/llm"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/seed"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
 
 func main() {
-	service.Main("composer", service.Commands{"": run, "migrate": migrateDatabase, "seed": seedDatabase})
+	service.Main("composer", service.Commands{"": run, "migrate": migrateDatabase, "seed": seedDatabase, "eval": runEval})
 }
 
 func migrateDatabase(ctx context.Context) error {
@@ -43,6 +53,33 @@ func seedDatabase(ctx context.Context) error {
 	return seed.Run(ctx, db)
 }
 
+const defaultModel = "claude-sonnet-5-6"
+
+// claude returns a client for the Claude API, or nil if there is no key.
+func claude() *llm.Claude {
+	key := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
+	if key == "" {
+		return nil
+	}
+	model := strings.TrimSpace(os.Getenv("ANTHROPIC_MODEL"))
+	if model == "" {
+		model = defaultModel
+	}
+	return llm.NewClaude(key, model)
+}
+
+// runEval tries the eval set with the real Claude API, which costs money.
+func runEval(ctx context.Context) error {
+	client := claude()
+	if client == nil {
+		return errors.New("the eval needs ANTHROPIC_API_KEY")
+	}
+	if failed := eval.Run(ctx, client, os.Stdout); failed > 0 {
+		return fmt.Errorf("%d cases failed", failed)
+	}
+	return nil
+}
+
 func run(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -64,6 +101,18 @@ func run(ctx context.Context) error {
 	defer broker.Close()
 	broker.Go("outbox publisher", outbox.Publisher(db))
 
+	// The mock is used only without a key, never when the API fails.
+	var client llm.Client = llm.Mock{WordDelay: 20 * time.Millisecond}
+	mockAI := true
+	if real := claude(); real != nil {
+		client, mockAI = real, false
+	}
+	slog.Info("AI client selected", "mock", mockAI)
+	hub := &campaign.Hub{}
+	var background sync.WaitGroup
+	background.Go(func() { hub.Run(ctx, db) })
+	background.Go(func() { campaign.NewWorker(db, client, campaign.DefaultTiming).Run(ctx) })
+
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
 	health.RegisterReady(mux, map[string]health.Check{
@@ -71,5 +120,10 @@ func run(ctx context.Context) error {
 		"rabbitmq": broker.Ping,
 	})
 	audience.Register(mux, db)
-	return service.Serve(ctx, mux)
+	campaign.Register(mux, db, hub, mockAI)
+	if err := service.Serve(ctx, mux); err != nil {
+		return err
+	}
+	background.Wait() // gives unfinished drafts back
+	return nil
 }

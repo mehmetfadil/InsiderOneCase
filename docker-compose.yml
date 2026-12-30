@@ -90,7 +90,11 @@ services:
   composer:
     <<: *service
     build: *composer-build
-    environment: *composer-environment
+    environment:
+      <<: *composer-environment
+      # Without a key, a mock LLM writes the drafts.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-6}
     depends_on:
       composer-seed:
         condition: service_completed_successfully
