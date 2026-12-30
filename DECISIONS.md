@@ -46,7 +46,7 @@ These are the design decisions. The README states what is implemented and its li
 
 ## 5. Rate limit shared through PostgreSQL
 
-**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10.3 ms, which is about 97 per second, and retries count towards the limit. The interval is 1 s plus the margins, divided by 100: 20 ms for how late a slot may still be used and 10 ms for differences in network travel time. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
+**Decision:** The limit is 100 messages per second per channel. Messages on a channel are spaced evenly, one every 10.5 ms, which is about 95 per second at best, and retries count towards the limit. The interval is 1 s plus the margins, divided by 100: 20 ms for how late a slot may still be used and 30 ms for differences in network travel time, of which up to 28 ms was measured. The shared limiter state lives in `delivery`'s database. On a 429, all replicas pause that channel for the `Retry-After` time, and the message does not use up a retry.
 
 **Why:** All replicas share one limit. A plain per-second counter can let through up to 200 messages around the boundary of two seconds. With exactly 10 ms between slots, late sends and network jitter put up to 103 messages in one second.
 
@@ -54,7 +54,7 @@ These are the design decisions. The README states what is implemented and its li
 - A plain per-second counter. Rejected for the boundary burst above.
 - Redis. Not used for now because it is one more component to run; to be reconsidered if wait times grow.
 
-**Trade-off:** Extra load on `delivery`'s database, and throughput stays below the limit (93 to 96 messages per second measured with 4 replicas).
+**Trade-off:** Extra load on `delivery`'s database, and throughput stays below the limit (with the earlier interval of 10.3 ms, 93 to 96 messages per second were measured with 4 replicas; it was not measured again with 10.5 ms).
 
 ## 6. No double sending
 

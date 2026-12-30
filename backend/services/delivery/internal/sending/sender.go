@@ -29,10 +29,11 @@ const (
 	maxPerSecond = 100
 	// slotTolerance is how late a slot may still be used.
 	slotTolerance = 20 * time.Millisecond
-	// networkJitter is how much longer one request may travel than another.
-	networkJitter = 10 * time.Millisecond
-	// slotInterval is the time between two send slots of a channel: 10.3 ms, which
-	// gives about 97 messages per second. With 10 ms, a message that is late by the
+	// networkJitter is how much longer one request may travel than another. Up to
+	// 28 ms was measured.
+	networkJitter = 30 * time.Millisecond
+	// slotInterval is the time between two send slots of a channel: 10.5 ms, which
+	// gives about 95 messages per second at best. With 10 ms, a message that is late by the
 	// tolerance and the jitter would arrive in the same second as the 100 after it.
 	slotInterval = (time.Second + slotTolerance + networkJitter) / maxPerSecond
 
