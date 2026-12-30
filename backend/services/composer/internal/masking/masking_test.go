@@ -224,6 +224,7 @@ func TestUnclearAmounts(t *testing.T) {
 		"₺1 500 üzeri, ₺1 500, ₺1 500":                                               "",
 		"500 TL 3 gün geçerli":                                                       "",
 		"500 TL 14 Şubat'a kadar":                                                    "",
+		"500 TL 3 bin kişiye":                                                        "",
 		"500 TL 3 taksit, ₺500 2 ay":                                                 "",
 		"500 TL 14.02.2027 100-200 TL":                                               "",
 		"1 Ocak 2027 500 TL":                                                         "",

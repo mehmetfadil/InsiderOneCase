@@ -23,7 +23,7 @@ var (
 
 	// Numbers that belong to something else: a date, or a name such as S24.
 	otherBefore = regexp.MustCompile(`(?:` + month + `\p{L}* 20\d{2}|(?:^|[^\d.,/])` + aDate + `|(?:^|[^\p{L}\d])\p{Lu}\d+)\s$`)
-	otherAfter  = regexp.MustCompile(`^ (?:` + aDate + `(?:\D|$)|\d+(?:-\d+)? ?(?:` + unit + `|` + month + `))`)
+	otherAfter  = regexp.MustCompile(`^ (?:` + aDate + `(?:\D|$)|\d+(?:-\d+)?(?i: (?:b[iİı]n|thousand))? ?(?:` + unit + `|` + month + `))`)
 	smallAfter  = regexp.MustCompile(`^ \d{1,2}\D`)
 
 	endsWithLira = regexp.MustCompile(lira + `$`)
