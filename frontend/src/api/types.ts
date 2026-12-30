@@ -29,6 +29,13 @@ export interface CampaignSummary {
   next_attempt_at: string | null
 }
 
+/** The `campaigns` event, always the first one on a connection. */
+export interface CampaignList {
+  campaigns: CampaignSummary[]
+  /** No API key is set, so composer writes the drafts with its mock LLM. */
+  mock_ai: boolean
+}
+
 export interface Campaign {
   id: number
   title: string

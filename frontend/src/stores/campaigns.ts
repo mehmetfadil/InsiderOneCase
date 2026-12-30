@@ -24,6 +24,8 @@ export const useCampaignStore = defineStore('campaigns', () => {
   /** Null until the first list arrives. */
   const summaries = ref<CampaignSummary[] | null>(null)
   const connection = ref<Connection>('connecting')
+  /** The backend has no API key and uses its mock LLM. */
+  const mockAi = ref(false)
 
   const openId = ref<number | null>(null)
   const campaign = ref<Campaign | null>(null)
@@ -72,7 +74,10 @@ export const useCampaignStore = defineStore('campaigns', () => {
     stopWatching?.()
     stopWatching = api().watchCampaigns(id, {
       onConnection: (value) => (connection.value = value),
-      onCampaigns: (list) => (summaries.value = newestFirst(list)),
+      onCampaigns: ({ campaigns, mock_ai }) => {
+        summaries.value = newestFirst(campaigns)
+        mockAi.value = mock_ai
+      },
       onSummary: (summary) => (summaries.value = mergeSummary(summaries.value ?? [], summary)),
       onCampaign: (value) => receive(value, 'stream'),
       onContentDelta: (delta) => campaign.value && applyDelta(campaign.value, delta),
@@ -230,6 +235,7 @@ export const useCampaignStore = defineStore('campaigns', () => {
   return {
     summaries,
     connection,
+    mockAi,
     openId,
     campaign,
     loadError,

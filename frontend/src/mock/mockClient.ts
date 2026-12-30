@@ -83,7 +83,8 @@ export function createMockClient(): MockClient {
 
   function sendState({ campaignId, handlers }: Watcher) {
     handlers.onConnection('open')
-    handlers.onCampaigns([...campaigns.values()].map(summaryOf))
+    // The "Demo data" badge already says that nothing here is real.
+    handlers.onCampaigns({ campaigns: [...campaigns.values()].map(summaryOf), mock_ai: false })
     const campaign = campaignId === null ? undefined : campaigns.get(campaignId)
     if (campaign) handlers.onCampaign(copy(campaign))
   }

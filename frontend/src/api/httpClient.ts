@@ -1,6 +1,13 @@
 import { ApiError, type ApiClient } from './client'
 import { openEventStream } from './eventStream'
-import type { Campaign, CampaignStats, CampaignSummary, ContentDelta, ErrorBody } from './types'
+import type {
+  Campaign,
+  CampaignList,
+  CampaignStats,
+  CampaignSummary,
+  ContentDelta,
+  ErrorBody,
+} from './types'
 
 const CAMPAIGNS = '/api/campaigns'
 const TIMEOUT_MS = 15_000
@@ -51,8 +58,7 @@ export function createHttpClient(): ApiClient {
           ? `${CAMPAIGNS}/events`
           : `${CAMPAIGNS}/events?campaign_id=${campaignId}`,
         {
-          campaigns: (data: { campaigns: CampaignSummary[] }) =>
-            handlers.onCampaigns(data.campaigns),
+          campaigns: (data: CampaignList) => handlers.onCampaigns(data),
           summary: (data: CampaignSummary) => handlers.onSummary(data),
           campaign: (data: Campaign) => handlers.onCampaign(data),
           content_delta: (data: ContentDelta) => handlers.onContentDelta(data),

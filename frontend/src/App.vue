@@ -93,6 +93,7 @@ onUnmounted(() => {
         <p v-if="store.connection === 'reconnecting'" class="offline" role="status">
           Connection lost, reconnecting…
         </p>
+        <p v-if="store.mockAi" class="mock-ai">Mock AI: no API key set</p>
         <DemoBadge v-if="demo" @online="demo.setOnline" />
       </header>
 
@@ -188,6 +189,12 @@ header {
 
 .offline {
   color: var(--warning-ink);
+  font-size: 13px;
+}
+
+.mock-ai {
+  flex: none;
+  color: var(--ink-soft);
   font-size: 13px;
 }
 

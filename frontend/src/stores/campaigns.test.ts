@@ -195,6 +195,14 @@ it('has no draft to edit after a changed brief fails for good', async () => {
   expect(store.edits).toBeNull()
 })
 
+it('knows whether the backend uses its mock LLM, also after a restart with a key', async () => {
+  const store = await openStore()
+  handlers.onCampaigns({ campaigns: [], mock_ai: true })
+  expect(store.mockAi).toBe(true)
+  handlers.onCampaigns({ campaigns: [], mock_ai: false })
+  expect(store.mockAi).toBe(false)
+})
+
 describe('the campaign list', () => {
   const oldest = summary({ id: 3, created_at: '2026-12-28T09:00:00Z' })
   // The same moment, written with and without fractions of a second.
@@ -203,7 +211,7 @@ describe('the campaign list', () => {
 
   async function openList() {
     const store = await openStore()
-    handlers.onCampaigns([middle, oldest, middleLaterId])
+    handlers.onCampaigns({ campaigns: [middle, oldest, middleLaterId], mock_ai: false })
     return { store, ids: () => store.summaries?.map(({ id }) => id) }
   }
 

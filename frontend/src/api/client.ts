@@ -1,5 +1,6 @@
 import type {
   Campaign,
+  CampaignList,
   CampaignStats,
   CampaignSummary,
   ContentDelta,
@@ -14,7 +15,7 @@ export type Unsubscribe = () => void
 export interface CampaignHandlers {
   onConnection(connection: Connection): void
   /** The whole list. Sent first on every connection. */
-  onCampaigns(campaigns: CampaignSummary[]): void
+  onCampaigns(list: CampaignList): void
   /** One new or changed list entry. */
   onSummary(summary: CampaignSummary): void
   /** The watched campaign, partial text included. Sent after the list and on every change. */
