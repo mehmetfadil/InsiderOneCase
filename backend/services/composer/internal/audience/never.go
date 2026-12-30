@@ -104,14 +104,14 @@ func ownPeriod(sentence string, never []int) []int {
 }
 
 // foldRunes removes capitals and accents. Every character becomes one byte, so
-// that a place in the result is also one in the runes.
+// that a place in the result is also one in the runes. Line breaks stay.
 func foldRunes(text []rune) string {
 	folded := make([]byte, len(text))
 	for i, r := range text {
 		switch {
 		case r == '’':
 			r = '\''
-		case unicode.IsSpace(r):
+		case unicode.IsSpace(r) && r != '\n':
 			r = ' '
 		case r > unicode.MaxASCII:
 			r, _ = utf8.DecodeRuneInString(FoldCity(string(r)))
