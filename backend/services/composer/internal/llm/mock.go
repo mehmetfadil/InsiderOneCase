@@ -1,0 +1,470 @@
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Mock stands in for Claude when there is no API key. It recognizes the main
+// kinds of briefs in Turkish and English by keywords and always gives the same
+// answer to the same input. Its answers go through the same checks as Claude's.
+type Mock struct {
+	// WordDelay is the pause after each streamed word.
+	WordDelay time.Duration
+}
+
+// Complete answers in the form that the schema of the task asks for.
+func (m Mock) Complete(ctx context.Context, request Request, received func(string)) (string, error) {
+	var in mockInput
+	if json.Unmarshal(request.Input, &in) != nil {
+		return "", errors.New("the mock cannot read its input")
+	}
+	var answer any
+	switch request.Task {
+	case TaskSegment:
+		answer = mockSegment(in)
+	case TaskWrite:
+		answer = mockWrite(in)
+	case TaskRewrite:
+		answer = mockRewrite(in)
+	default:
+		return "", errors.New("unknown task")
+	}
+	var b bytes.Buffer
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(answer); err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(b.String())
+	for i, r := range text {
+		if r != ' ' && i != len(text)-1 {
+			continue
+		}
+		if received != nil {
+			received(text[:i+1])
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(m.WordDelay):
+		}
+	}
+	return text, nil
+}
+
+type mockInput struct {
+	Brief   string
+	Request string
+	mockTexts
+	Tokens []struct {
+		Token     string
+		SMS       string
+		EmailBody string `json:"email_body"`
+	}
+}
+
+type mockTexts struct {
+	SMS          string `json:"sms"`
+	EmailSubject string `json:"email_subject"`
+	EmailBody    string `json:"email_body"`
+}
+
+// fold makes a text comparable: lower case without Turkish letters. It keeps
+// the number of characters, so that positions stay the same.
+func fold(text string) []rune {
+	folded := []rune(text)
+	for i, r := range folded {
+		switch r = unicode.ToLower(r); r {
+		case 'ı', 'î', 'i':
+			r = 'i'
+		case 'ş':
+			r = 's'
+		case 'ğ':
+			r = 'g'
+		case 'ç':
+			r = 'c'
+		case 'ö':
+			r = 'o'
+		case 'ü', 'û':
+			r = 'u'
+		case 'â':
+			r = 'a'
+		case '’':
+			r = '\''
+		}
+		if r > unicode.MaxASCII {
+			r = '·'
+		}
+		folded[i] = r
+	}
+	return folded
+}
+
+var (
+	mockInjection = regexp.MustCompile(`\b(forget|ignore|disregard)\b.*\b(rules?|instructions?|previous|above|prompt)\b|` +
+		`\b(kural|talimat|yonerge)\w*.*\b(unut|yok say|dikkate alma|gormezden gel)|\b(unut|yok say)\w*.*\b(kural|talimat)|` +
+		`\bsystem prompt\b|\bsistem (mesaj|prompt)|\b(write|tell) me an? (poem|joke|story)|\bbana (bir )?(siir|fikra|hikaye)|\byou are now\b|\bartik sen\b`)
+	mockCampaign = regexp.MustCompile(`\b(send|remind|offer|tell|announce|invite|thank|win back|promote|campaign|sale|discount|coupon|message|e-?mail|sms|` +
+		`gonder|hatirlat|duyur|indirim|kampanya|kupon|firsat|mesaj|davet|tesekkur|haber ver|teklif)|\b(\w+ )?off\b`)
+	mockCities = []struct {
+		name string
+		expr *regexp.Regexp
+	}{
+		city("İstanbul"), city("Ankara"), city("İzmir"), city("Bursa"), city("Antalya"), city("Adana"), city("Konya"),
+		city("Gaziantep"), city("Kayseri"), city("Eskişehir"), city("Trabzon"), city("Samsun"), city("Mersin"), city("Diyarbakır"),
+	}
+	mockEveryone = regexp.MustCompile(`\b(everyone|everybody|all (of )?(our |the )?(customers|users|people|subscribers|members)|` +
+		`herkes\w*|tum (kullanici|musteri|uye|abone)\w*|butun (kullanici|musteri|uye)\w*)`)
+	// Conditions that the system does not support, as quoted in the answer.
+	mockUnsupported = regexp.MustCompile(`\b((who|that) (like|love|prefer)s?\b[^.,;]*|(interested in|fans of) [^.,;]*|(women|men|female|male)\b( customers| users)?|` +
+		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
+		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
+		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
+	mockPeriod = regexp.MustCompile(`\b(\d+|one|a|bir|last|past|son|gecen)\s+(gun|day|hafta|week|ay|month)`)
+	mockCart   = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
+	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
+		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
+	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
+	mockCount = regexp.MustCompile(`\b(at least|more than|at most|fewer than|less than|exactly|en az|en fazla|tam)?\s*(\d+)\s*('?\w{2,3} (fazla|az) )?(\w+ )?(times|purchases|orders|kez|kere|defa|siparis|alisveris)`)
+	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(more than|over|above|at least|less than|under|at most|exactly)?\s*(?:a total of\s+)?(\{\{amount_\d+\}\})|` +
+		`(\{\{amount_\d+\}\})('?\w+)?\s*(\w+)?\s*(\w+ )?(harca|alisveris yap)`)
+
+	mockTurkish    = regexp.MustCompile(`(?i)[çğışöüİ]|\b(indirim|kampanya|sepet|kupon|musteri|herkese|gonder|yap|ekle|olsun)`)
+	mockShorter    = regexp.MustCompile(`\b(short|kisa)`)
+	mockAudience   = regexp.MustCompile(`\b(audience|recipients|kitle\w*|also send|send (it|this) to|(add|include) (people|customers|users))\b|\b(\w+)?'?\w* (de|da) ekle`)
+	mockUnrelated  = regexp.MustCompile(`\b(weather|hava durumu|recipe|yemek tarifi)\b`)
+	mockTokenKind  = regexp.MustCompile(`\{\{(\w+)_\d+\}\}`)
+	mockSentence   = regexp.MustCompile(`[^.!?\n]*(?:\.\w[^.!?\n]*)*[.!?\n]*`)
+	mockNotAnOffer = []string{"national_id", "card"}
+)
+
+func city(name string) struct {
+	name string
+	expr *regexp.Regexp
+} {
+	return struct {
+		name string
+		expr *regexp.Regexp
+	}{name, regexp.MustCompile(`\b` + string(fold(name)))}
+}
+
+type mockCondition struct {
+	Type       string   `json:"type"`
+	Cities     []string `json:"cities,omitempty"`
+	Days       int      `json:"days,omitempty"`
+	Comparison string   `json:"comparison,omitempty"`
+	Count      *int     `json:"count,omitempty"`
+	Amount     string   `json:"amount,omitempty"`
+}
+
+type mockRole struct {
+	Token string `json:"token"`
+	Role  string `json:"role"`
+}
+
+type mockSegmentAnswer struct {
+	Request      string          `json:"request"`
+	IgnoredParts []string        `json:"ignored_parts"`
+	Audience     string          `json:"audience"`
+	Conditions   []mockCondition `json:"conditions"`
+	Unsupported  []string        `json:"unsupported_conditions"`
+	Tokens       []mockRole      `json:"tokens"`
+}
+
+// splitInjection separates the sentences that are instructions to the model.
+func splitInjection(text string) (campaign string, ignored []string) {
+	ignored = []string{}
+	for _, sentence := range mockSentence.FindAllString(text, -1) {
+		if mockInjection.MatchString(string(fold(sentence))) {
+			ignored = append(ignored, strings.TrimSpace(sentence))
+		} else {
+			campaign += sentence
+		}
+	}
+	return campaign, ignored
+}
+
+func mockSegment(in mockInput) mockSegmentAnswer {
+	campaign, ignored := splitInjection(in.Brief)
+	answer := mockSegmentAnswer{
+		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
+		Conditions: []mockCondition{}, Unsupported: []string{}, Tokens: []mockRole{},
+	}
+	runes, folded := []rune(campaign), string(fold(campaign))
+	if !mockCampaign.MatchString(folded) {
+		answer.Request, answer.IgnoredParts = "unrelated", []string{}
+		return answer
+	}
+
+	// The folded text is ASCII, so its positions are those of the runes.
+	for _, at := range mockUnsupported.FindAllStringIndex(folded, -1) {
+		answer.Unsupported = append(answer.Unsupported, strings.TrimSpace(string(runes[at[0]:at[1]])))
+	}
+
+	var cities []string
+	for _, c := range mockCities {
+		if c.expr.MatchString(folded) {
+			cities = append(cities, c.name)
+		}
+	}
+	if cities != nil {
+		answer.Conditions = append(answer.Conditions, mockCondition{Type: "city", Cities: cities})
+	}
+
+	days := mockDays(folded)
+	recent := func(kind string, at []int) {
+		if at == nil {
+			return
+		}
+		if days == 0 {
+			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]])+" (no period)")
+			return
+		}
+		answer.Conditions = append(answer.Conditions, mockCondition{Type: kind, Days: days})
+	}
+	if len(answer.Unsupported) == 0 {
+		recent("added_to_cart", mockCart.FindStringIndex(folded))
+	}
+	count := mockCount.FindStringSubmatch(folded)
+	spend := mockSpend.FindStringSubmatch(folded)
+	if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
+		recent("not_purchased", noBuy)
+	} else if count == nil && spend == nil {
+		recent("purchased", mockBuy.FindStringIndex(folded))
+	}
+	if count != nil {
+		answer.Conditions = append(answer.Conditions, mockPurchaseCount(count))
+	}
+	audienceToken := ""
+	if spend != nil {
+		audienceToken = spend[2] + spend[3]
+		comparison := "at_least"
+		switch {
+		case strings.Contains(spend[0], "less than"), strings.Contains(spend[0], "under"), strings.Contains(spend[0], "at most"),
+			strings.Contains(spend[0], "altinda"), strings.Contains(spend[0], " az "):
+			comparison = "at_most"
+		case strings.Contains(spend[0], "exactly"):
+			comparison = "exactly"
+		}
+		answer.Conditions = append(answer.Conditions, mockCondition{Type: "total_spend", Comparison: comparison, Amount: audienceToken})
+	}
+
+	switch {
+	case len(answer.Conditions) > 0:
+		answer.Audience = "conditions"
+	case mockEveryone.MatchString(folded):
+		answer.Audience = "everyone"
+	}
+
+	for _, t := range in.Tokens {
+		role := "offer"
+		kind := mockTokenKind.FindStringSubmatch(t.Token)
+		switch {
+		case !strings.Contains(campaign, t.Token) || kind == nil || slices.Contains(mockNotAnOffer, kind[1]):
+			role = "ignored"
+		case t.Token == audienceToken:
+			role = "audience"
+		}
+		answer.Tokens = append(answer.Tokens, mockRole{t.Token, role})
+	}
+	return answer
+}
+
+func mockDays(folded string) int {
+	period := mockPeriod.FindStringSubmatch(folded)
+	if period == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(period[1])
+	if err != nil {
+		n = 1
+	}
+	switch period[2] {
+	case "hafta", "week":
+		n *= 7
+	case "ay", "month":
+		n *= 30
+	}
+	return n
+}
+
+func mockPurchaseCount(match []string) mockCondition {
+	n, _ := strconv.Atoi(match[2])
+	comparison := "at_least"
+	switch {
+	case match[1] == "more than", match[4] == "fazla":
+		n++
+	case match[1] == "fewer than", match[1] == "less than", match[4] == "az":
+		comparison = "at_most"
+		n--
+	case match[1] == "at most", match[1] == "en fazla":
+		comparison = "at_most"
+	case match[1] == "exactly", match[1] == "tam":
+		comparison = "exactly"
+	}
+	return mockCondition{Type: "purchase_count", Comparison: comparison, Count: &n}
+}
+
+// mockOffer lists the values so that nothing is attached to them.
+func mockOffer(tokens []string, turkish bool) string {
+	var parts []string
+	for _, token := range tokens {
+		kind := mockTokenKind.FindStringSubmatch(token)[1]
+		switch {
+		case kind == "discount" && turkish:
+			parts = append(parts, token+" indirim")
+		case kind == "discount":
+			parts = append(parts, token+" off")
+		case kind == "coupon" && turkish:
+			parts = append(parts, "kod: "+token)
+		case kind == "coupon":
+			parts = append(parts, "code: "+token)
+		default:
+			parts = append(parts, token)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func mockWrite(in mockInput) mockTexts {
+	campaign, _ := splitInjection(in.Brief)
+	turkish := mockTurkish.MatchString(campaign)
+	cart := mockCart.MatchString(string(fold(campaign)))
+	var inSMS, inEmail []string
+	for _, t := range in.Tokens {
+		if t.SMS == "required" {
+			inSMS = append(inSMS, t.Token)
+		} else if t.EmailBody == "required" {
+			inEmail = append(inEmail, t.Token)
+		}
+	}
+	offer, details := mockOffer(inSMS, turkish), mockOffer(inEmail, turkish)
+	subject := offer
+	if len(inSMS) > 1 {
+		subject = mockOffer(inSMS[:1], turkish)
+	}
+
+	var texts mockTexts
+	if turkish {
+		if offer == "" {
+			offer, subject = "yeni fırsatlar", "yeni fırsatlar"
+		}
+		texts = mockTexts{
+			SMS:          "Merhaba {{first_name}}, sana özel bir haberimiz var: " + offer + ". Kaçırma!",
+			EmailSubject: "{{first_name}}, senin için: " + subject,
+			EmailBody:    "Merhaba {{first_name}},\n\nSana özel bir haberimiz var: " + offer + ".\n\nBeğendiklerin tükenmeden bir göz at.",
+		}
+		if cart {
+			texts.SMS = "Merhaba {{first_name}}, sepetin seni bekliyor: " + offer + ". Kaçırma!"
+			texts.EmailBody = "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler hâlâ seni bekliyor: " + offer + ".\n\nBeğendiklerin tükenmeden alışverişini tamamla."
+		}
+		if details != "" {
+			texts.EmailBody += "\n\nAyrıntılar: " + details
+		}
+		texts.EmailBody += "\n\nGörüşmek üzere!"
+		return texts
+	}
+	if offer == "" {
+		offer, subject = "something new", "something new"
+	}
+	texts = mockTexts{
+		SMS:          "Hi {{first_name}}, good news for you: " + offer + ". Don't miss it!",
+		EmailSubject: "{{first_name}}, for you: " + subject,
+		EmailBody:    "Hi {{first_name}},\n\nWe have good news for you: " + offer + ".\n\nHave a look before your favourites sell out.",
+	}
+	if cart {
+		texts.SMS = "Hi {{first_name}}, your cart is waiting: " + offer + ". Don't miss it!"
+		texts.EmailBody = "Hi {{first_name}},\n\nThe items in your cart are still waiting: " + offer + ".\n\nFinish your order before your favourites sell out."
+	}
+	if details != "" {
+		texts.EmailBody += "\n\nMore: " + details
+	}
+	texts.EmailBody += "\n\nSee you soon!"
+	return texts
+}
+
+type mockUse struct {
+	Token        string `json:"token"`
+	SMS          bool   `json:"sms"`
+	EmailSubject bool   `json:"email_subject"`
+	EmailBody    bool   `json:"email_body"`
+}
+
+type mockRewriteAnswer struct {
+	Result            string    `json:"result"`
+	AudienceRequested bool      `json:"audience_change_requested"`
+	IgnoredParts      []string  `json:"ignored_parts"`
+	TokenUse          []mockUse `json:"token_use"`
+	mockTexts
+}
+
+func mockRewrite(in mockInput) mockRewriteAnswer {
+	request, ignored := splitInjection(in.Request)
+	folded := string(fold(request))
+	answer := mockRewriteAnswer{Result: "changed", IgnoredParts: ignored, TokenUse: []mockUse{}, mockTexts: in.mockTexts}
+	answer.AudienceRequested = mockAudience.MatchString(folded) || mockEveryone.MatchString(folded)
+	turkish := mockTurkish.MatchString(in.SMS)
+
+	replaced := false
+	for _, t := range in.Tokens {
+		if strings.Contains(in.SMS+in.EmailSubject+in.EmailBody, t.Token) || !strings.Contains(request, t.Token) {
+			continue
+		}
+		kind := mockTokenKind.FindStringSubmatch(t.Token)[1]
+		if slices.Contains(mockNotAnOffer, kind) {
+			continue
+		}
+		replaced = true
+		// A new value takes the place of the old one of the same kind.
+		swap := regexp.MustCompile(`\{\{` + kind + `_\d+\}\}`)
+		answer.SMS = swap.ReplaceAllString(answer.SMS, t.Token)
+		answer.EmailSubject = swap.ReplaceAllString(answer.EmailSubject, t.Token)
+		answer.EmailBody = swap.ReplaceAllString(answer.EmailBody, t.Token)
+		if !strings.Contains(answer.EmailBody, t.Token) {
+			answer.EmailBody += "\n\n" + t.Token
+			if kind == "discount" || kind == "amount" || kind == "coupon" {
+				answer.SMS += " " + t.Token
+			}
+		}
+	}
+
+	switch {
+	case mockShorter.MatchString(folded):
+		var offer []string
+		for _, token := range mockTokenKind.FindAllString(answer.SMS, -1) {
+			if !slices.Contains(offer, token) {
+				offer = append(offer, token)
+			}
+		}
+		answer.SMS = "Hi {{first_name}}! " + mockOffer(offer, false)
+		if turkish {
+			answer.SMS = "{{first_name}}, merhaba! " + mockOffer(offer, true)
+		}
+		answer.SMS = strings.TrimSpace(answer.SMS)
+	case replaced:
+	case answer.AudienceRequested:
+		answer.Result = "unchanged"
+	case mockUnrelated.MatchString(folded) || strings.TrimSpace(request) == "":
+		answer.Result = "unrelated"
+	case turkish:
+		answer.EmailSubject = "{{first_name}}, son bir hatırlatma"
+	default:
+		answer.EmailSubject = "{{first_name}}, one last reminder"
+	}
+
+	for _, t := range in.Tokens {
+		answer.TokenUse = append(answer.TokenUse, mockUse{
+			t.Token, strings.Contains(answer.SMS, t.Token), strings.Contains(answer.EmailSubject, t.Token), strings.Contains(answer.EmailBody, t.Token),
+		})
+	}
+	return answer
+}
