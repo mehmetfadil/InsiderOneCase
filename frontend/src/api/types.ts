@@ -1,0 +1,196 @@
+/**
+ * The contract between the browser and the backend. JSON uses these names as they are.
+ *
+ * composer: campaigns, drafts and approval. tracking: delivery results.
+ * The browser combines the two; the services never call each other.
+ */
+
+export type Channel = 'sms' | 'email'
+
+/** `draft` means that a complete draft can be reviewed. `stopped` needs the marketer to act. */
+export type CampaignStatus = 'generating' | 'retrying' | 'stopped' | 'draft' | 'approved'
+
+/** Messages per channel. Someone who gets both the SMS and the email counts in both. */
+export type PerChannel = Record<Channel, number>
+
+export interface CampaignSummary {
+  id: number
+  /** The start of the brief. */
+  title: string
+  status: CampaignStatus
+  created_at: string
+  /** Null until the audience is known. */
+  recipients: PerChannel | null
+  /** Set while the status is `retrying`. */
+  next_attempt_at: string | null
+}
+
+export interface Campaign {
+  id: number
+  title: string
+  status: CampaignStatus
+  created_at: string
+  approved_at: string | null
+  /** +1 with every saved change. Streamed text does not change it. */
+  version: number
+  /** Everything the marketer asked for and what came back, oldest first. */
+  turns: Turn[]
+}
+
+export interface Turn {
+  id: number
+  /** `brief` produces an audience and messages, `follow_up` only new messages. */
+  kind: 'brief' | 'follow_up'
+  /** What the marketer wrote. */
+  message: string
+  status: 'generating' | 'retrying' | 'stopped' | 'ready'
+  /** Null for a follow-up, and for a brief until its audience is validated. */
+  segment: Segment | null
+  /** Parts of the message that were not used, as reported by the model. */
+  ignored_parts: string[]
+  /** A follow-up asked for another audience, which was left unchanged. */
+  audience_change_refused: boolean
+  /** Partial while `generating`. Null in a `ready` follow-up that changed no text. */
+  content: Content | null
+  /** Null until the content is complete and validated. */
+  checks: ContentChecks | null
+  retry: RetryInfo | null
+  problem: Problem | null
+}
+
+export interface Segment {
+  /** True only if the brief clearly says everyone. `conditions` is then empty. */
+  everyone: boolean
+  /** All of them must be true. */
+  conditions: Condition[]
+  /** People who match, and how many of them agreed to each channel. */
+  matched: number
+  recipients: PerChannel
+}
+
+export type Comparison = 'at_least' | 'at_most' | 'exactly'
+
+export type Condition =
+  | { type: 'city'; cities: string[] }
+  | { type: 'added_to_cart'; days: number }
+  | { type: 'purchased'; days: number }
+  | { type: 'not_purchased'; days: number }
+  | { type: 'purchase_count'; comparison: Comparison; count: number }
+  /** In kuruş, like `purchases.amount_minor`. */
+  | { type: 'total_spend'; comparison: Comparison; amount_minor: number }
+
+export interface MessageTexts {
+  sms: string
+  email_subject: string
+  email_body: string
+}
+
+export type TextField = keyof MessageTexts
+
+export interface Content extends MessageTexts {
+  /** The marketer changed a text by hand. */
+  edited: boolean
+}
+
+export interface Recipient {
+  user_id: number
+  first_name: string
+  last_name: string
+  city: string
+}
+
+export interface LengthCheck {
+  /** Whoever gets the longest text. Null if nobody gets it. */
+  longest: Recipient | null
+  /** Everyone whose filled-in text is over the limit and who agreed to the channel. */
+  over_limit: Recipient[]
+}
+
+export interface ChangedValue {
+  channel: Channel
+  /** The value in the brief, or null if the text has one that the brief does not. */
+  brief_value: string | null
+  /** The value in the text, or null if the text lost it. */
+  text_value: string | null
+}
+
+export interface ContentChecks {
+  sms: LengthCheck
+  email_subject: LengthCheck
+  /** Only a warning: does not block approval. */
+  changed_values: ChangedValue[]
+}
+
+export interface RetryInfo {
+  /** Why the last attempt failed. Never contains the rejected text. */
+  reason: string
+  /** Number of the coming retry, starting at 1. */
+  attempt: number
+  max_attempts: number
+  next_attempt_at: string
+}
+
+export type ProblemKind =
+  | 'unsupported_brief'
+  | 'unsupported_condition'
+  | 'missing_audience'
+  | 'refused'
+  | 'invalid_answer'
+  | 'api_unavailable'
+  | 'api_rejected'
+
+export interface Problem {
+  kind: ProblemKind
+  /** One sentence for the marketer. */
+  message: string
+  /** The conditions that are not supported, by name. Empty for the other kinds. */
+  conditions: string[]
+  can_retry: boolean
+}
+
+export interface ContentDelta {
+  campaign_id: number
+  /** The campaign version this text belongs to. */
+  version: number
+  turn_id: number
+  field: TextField
+  /** To append. Never contains a part of a masking token. */
+  text: string
+}
+
+export interface ReasonCount {
+  /** A code such as `outcome_unknown`; see `reasonLabel`. */
+  reason: string
+  count: number
+}
+
+export interface ChannelStats {
+  sent: number
+  failed: number
+  skipped: number
+  failed_reasons: ReasonCount[]
+  skipped_reasons: ReasonCount[]
+}
+
+export interface CampaignStats {
+  campaign_id: number
+  channels: Record<Channel, ChannelStats>
+}
+
+export type ErrorCode =
+  | 'invalid_request'
+  | 'not_found'
+  /** The campaign changed since the version in the request. */
+  | 'stale_version'
+  /** Approved campaigns cannot be changed. */
+  | 'locked'
+  /** Someone is over a limit, or a text is empty or has an unknown variable. */
+  | 'approval_blocked'
+  | 'internal'
+  /** Made by the client: no usable answer arrived. */
+  | 'unreachable'
+
+export interface ErrorBody {
+  error: string
+  code: ErrorCode
+}
