@@ -222,6 +222,22 @@ func TestApprovalChecksTheCurrentPeople(t *testing.T) {
 	}
 }
 
+func TestSubjectIsASingleLine(t *testing.T) {
+	f := setup(t, nil)
+	c := f.draft(goodTexts)
+	for _, lineBreak := range []string{"\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"} {
+		_, err := f.saveContent(ctx, c.ID, c.Version, drafting.Texts{SMS: "a\nb", EmailSubject: "a" + lineBreak + "Bcc: b", EmailBody: "c"})
+		f.refused("invalid_request", err)
+		// Saved before this was checked.
+		f.exec(`UPDATE turns SET content = jsonb_set(content::jsonb, '{email_subject}', to_jsonb($2::text)) WHERE campaign_id = $1`, c.ID, "a"+lineBreak+"b")
+		_, err = f.approve(ctx, c.ID, c.Version)
+		f.refused("approval_blocked", err)
+		f.notApproved(c.ID)
+	}
+	c = f.must(f.saveContent(ctx, c.ID, c.Version, drafting.Texts{SMS: "a\nb", EmailSubject: "b", EmailBody: "c\nd"}))
+	f.must(f.approve(ctx, c.ID, c.Version))
+}
+
 func TestApprovalNeedsRecipients(t *testing.T) {
 	f := setup(t, nil)
 	c := f.draft(drafting.Texts{SMS: "a", EmailSubject: "b"})

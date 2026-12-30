@@ -22,6 +22,7 @@ import {
   isWorking,
   lastTurn,
 } from '../domain/campaign'
+import { toSingleLine } from '../domain/input'
 import { campaignTotals } from '../domain/stats'
 import { readAudience } from './audience'
 import { deliverOne, emptyStats, newTurn, seedCampaigns } from './seed'
@@ -359,6 +360,9 @@ export function createMockClient(): MockClient {
 
     saveContent: (id, version, texts) =>
       answer(() => {
+        if (toSingleLine(texts.email_subject) !== texts.email_subject) {
+          throw new ApiError('invalid_request', 'The email subject must be a single line.')
+        }
         const campaign = findEditable(id, version)
         const draft = currentDraft(campaign)
         if (!draft) throw new ApiError('invalid_request', 'There is no draft to change yet.')

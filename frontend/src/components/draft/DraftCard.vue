@@ -63,6 +63,7 @@ const warnings = computed(() =>
       <MessageField
         v-if="started('email_subject')"
         label="Email subject"
+        single-line
         :model-value="texts.email_subject"
         :editable="editable"
         :writing="current === 'email_subject'"
