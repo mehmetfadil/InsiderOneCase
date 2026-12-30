@@ -145,7 +145,9 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 The row is deleted once RabbitMQ has confirmed the event, never before. The deletion is in the transaction that locks the row, so a crash before it ends keeps the row, and the event is published again. An event that no queue accepted stays too.
 
-In `composer`, consent changes and approved messages have separate publishers. With one publisher in the order of saving, a withdrawn consent would wait until all messages of a big campaign are published (33 s for about 198,000 messages).
+The publisher has its queries planned again for every batch. The outbox is normally empty, and a plan that PostgreSQL kept from then would read the whole table for each batch of a big campaign.
+
+In `composer`, consent changes and approved messages have separate publishers. With one publisher in the order of saving, a withdrawn consent would wait until all messages of a big campaign are published (28 s for about 198,000 messages).
 
 **Why:** A crash between saving the data and publishing does not lose the event. A published event is not needed any more, and the events of `composer` have names, phone numbers and email addresses.
 

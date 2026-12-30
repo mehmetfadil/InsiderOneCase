@@ -242,7 +242,7 @@ The audience is counted again too: whoever matches at the moment of the approval
 
 Afterwards the texts and the audience cannot be changed. If two approvals, or an approval and an edit, arrive at the same time, also at different replicas, one of them wins and the other sees the result.
 
-Measured on one development machine: approving the 3,882 messages of all 3,000 seeded users took less than 0.1 s. With 100,000 users and 197,862 messages it took 2 to 3 s and at most 60 MiB of memory in `composer`; with an email body of about 2,000 characters it took 5.4 s. Publishing them took 33 s, and a consent change made meanwhile reached `delivery` in under 1 s. An approval that takes longer than 12 s is undone and answers with an error.
+Measured on one development machine: approving the 3,882 messages of all 3,000 seeded users took less than 0.1 s. With 100,000 users and about 198,000 messages it took 2 to 3 s and at most 60 MiB of memory in `composer`; with an email body of about 2,000 characters it took 5.4 s. Publishing them took 28 s, and a consent change made meanwhile reached `delivery` in under 1 s. An approval that takes longer than 12 s is undone and answers with an error.
 
 ## Host and origin check
 
