@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 )
 
 var (

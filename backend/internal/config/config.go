@@ -15,12 +15,13 @@ type Config struct {
 
 // Load reads the configuration and reports every missing variable at once.
 func Load() (Config, error) {
-	databaseURL, dbErr := required("DATABASE_URL")
-	rabbitMQURL, mqErr := required("RABBITMQ_URL")
+	databaseURL, dbErr := Required("DATABASE_URL")
+	rabbitMQURL, mqErr := Required("RABBITMQ_URL")
 	return Config{DatabaseURL: databaseURL, RabbitMQURL: rabbitMQURL}, errors.Join(dbErr, mqErr)
 }
 
-func required(name string) (string, error) {
+// Required reads a variable that must not be empty.
+func Required(name string) (string, error) {
 	value := os.Getenv(name)
 	if value == "" {
 		return "", fmt.Errorf("environment variable %s is required", name)

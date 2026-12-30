@@ -6,7 +6,7 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, and consent changes that reach `delivery` through an outbox exist. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the migrations, the seed, consent changes that reach `delivery` through an outbox, sending from `delivery` to the mock provider, live statistics in `tracking` and metrics exist. Nothing publishes approved messages yet, so sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
@@ -15,15 +15,18 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - Test: `make test` (never two runs at once on one machine)
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
+- Metrics of one `delivery` replica: `docker compose exec --index 1 delivery /delivery healthcheck /metrics`
 
 ## Layout
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-    - `composer/internal/`: `audience`, `outbox`, `seed`
-    - `delivery/internal/`: `consent`
-    - `composer/migrations/`, `delivery/migrations/`: SQL migrations
-  - `internal/`: shared packages `config`, `events`, `health`, `migrate`, `rabbitmq`, `service`, `testenv`
+    - `composer/internal/`: `audience`, `seed`
+    - `delivery/internal/`: `consent`, `sending`
+    - `tracking/internal/`: `stats`
+    - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
+    - `composer/migrations/`, `delivery/migrations/`, `tracking/migrations/`: SQL migrations
+  - `internal/`: shared packages `config`, `consumer`, `events` (also the status and reason codes), `health`, `metrics`, `migrate`, `outbox`, `rabbitmq`, `service`, `testenv`
 - `infra/postgres/init.sh`: creates the database and user of each service
 - `docker-compose.yml`, `Makefile`, `.env.example`
 - `docker-compose.test.yml`: PostgreSQL, RabbitMQ and the test runner for `make test`
@@ -101,7 +104,7 @@ Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
 - Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy immediately before every attempt.
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
-- At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
+- At most 100 messages per second per channel, in total across all workers. Space them evenly, slightly more than 10 ms apart per channel (`slotInterval` in `delivery/internal/sending`, see `DECISIONS.md` 5); retries count towards the limit.
 - Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key. A person is a user record: a phone number is unique per user, like the email, and stored as `+90` and 10 digits.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
 - At approval `composer` publishes one event per person and channel with the personalized text, so `delivery` needs no user data from `composer`. Never log the name, phone number or email address in it.
