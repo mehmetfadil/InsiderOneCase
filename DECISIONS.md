@@ -122,11 +122,19 @@ If anyone's SMS or email subject exceeds the limit once their name is filled in,
 
 The interface resembles the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts; Claude's logo and name are not used. A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign.
 
-**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the project owner's choice. The Claude app's own fonts are licensed and cannot go into a public repository.
+- "New campaign" and the totals of all campaigns are at the top of the sidebar. The campaigns follow, the newest first and the oldest last.
+- "Targeted" counts messages, not people: someone who gets both the SMS and the email counts twice.
+- A follow-up message in the chat changes only the SMS and email texts. For another audience the marketer starts a new campaign or changes the brief.
+- The marketer can cancel a follow-up while it is being generated or retried.
+- When the brief has no audience, the marketer edits the brief. There is no answering in the chat.
+- The interface shows when the mock LLM writes the drafts.
+- nginx serves the page and passes `/api` to `composer` and `tracking`, so the browser has a single origin.
+
+**Why:** Vue is component-based, TypeScript catches type errors at build time, and SSE is enough when updates flow only from server to browser. The interface style is the project owner's choice. The Claude app's own fonts are licensed and cannot go into a public repository. Sent, failed and skipped are counts of messages, so they add up only if the target counts messages too. With a single origin, no CORS rules are needed, and the `Host` and origin checks (10) stay simple.
 
 **Alternatives:** Polling or WebSockets for live updates.
 
-**Trade-off:** SSE is one-way; the browser sends its actions as ordinary HTTP requests.
+**Trade-off:** SSE is one-way; the browser sends its actions as ordinary HTTP requests. nginx is one more container.
 
 ## 12. Outbox for published events
 
@@ -146,7 +154,9 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Alternative:** One call for both. Not chosen: the content would be written before the segment is validated.
 
-**Trade-off:** Two calls per generation, and the streamed draft can still fail validation.
+A follow-up message is a single call that gets the current texts and the message, both masked. It can change only the texts: its answer has no place for an audience, and a request for another one is reported to the marketer. If a follow-up fails for good or is cancelled, the previous draft stays valid. If a changed brief fails, the older drafts cannot be used any more, because they belong to another brief.
+
+**Trade-off:** Two calls per generation, and the streamed draft can still fail validation. Claude does not see earlier follow-ups, so "undo that" does not work.
 
 ## 14. When a Claude call fails
 

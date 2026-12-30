@@ -159,6 +159,13 @@ services:
     volumes:
       - mock-provider-data:/data
 
+  # Serves the interface and passes /api to the services. It also starts without them.
+  frontend:
+    build: frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+
 volumes:
   postgres-data:
   rabbitmq-data:
