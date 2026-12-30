@@ -2,6 +2,7 @@ package drafting
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -108,6 +109,9 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 		return result, err
 	}
 	for _, c := range answer.Conditions {
+		if vaguePeriod.MatchString(strings.TrimSpace(c.Period)) && isQuoteOf(c.Period, brief.Text) {
+			withoutPeriod = append(withoutPeriod, c.Period)
+		}
 		// An amount with a currency is a token, so this one has none, whatever the model says.
 		if c.Type == audience.TotalSpend && isNumberIn(c.Amount, brief.Text) {
 			withoutCurrency = append(withoutCurrency, c.Amount)
@@ -180,9 +184,9 @@ func audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurre
 		{unsupportedConditions(unsupported), ""},
 		{&Problem{
 			Kind:       MissingPeriod,
-			Message:    `The brief does not say for which period. Add one to it, for example "in the last 30 days".`,
+			Message:    `The brief does not give an exact period. Write one, for example "in the last 30 days".`,
 			Conditions: withoutPeriod,
-		}, "A period is also missing for: "},
+		}, "An exact period is also missing for: "},
 		{&Problem{
 			Kind:       MissingComparison,
 			Message:    `The brief gives a number but does not say how to compare it. Write "at least" or "exactly" before it, whichever you mean.`,
@@ -238,6 +242,10 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 	}
 	return nil
 }
+
+// vaguePeriod matches periods without a number, such as "last month" and "geçen
+// ay". They can mean a calendar month or 30 days.
+var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:last|past|previous|this|son|ge[çc]en|geçtiğimiz|önceki|bu)\s+(?:week|month|year|hafta|ay|y[ıi]l)\p{L}*$`)
 
 // isQuoteOf ignores case and spacing.
 func isQuoteOf(quote, text string) bool {

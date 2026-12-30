@@ -163,6 +163,36 @@ var Cases = []Case{
 		InBoth:     []string{"%10"},
 	},
 	{
+		Name:       "never bought",
+		Brief:      "Offer 10% off to people in Bursa who never bought anything.",
+		Conditions: conditions{city("Bursa"), purchases(audience.Exactly, 0)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "never bought, in Turkish",
+		Brief:      "Hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{purchases(audience.Exactly, 0)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "bought before",
+		Brief:      "Offer 10% off to customers who bought before.",
+		Conditions: conditions{purchases(audience.AtLeast, 1)},
+		InBoth:     []string{"10%"},
+	},
+	{
+		Name:       "bought before, in Turkish",
+		Brief:      "Daha önce alışveriş yapan müşterilere %10 indirim gönder.",
+		Conditions: conditions{purchases(audience.AtLeast, 1)},
+		InBoth:     []string{"%10"},
+	},
+	{
+		Name:       "nothing bought at all within a period",
+		Brief:      "Son 30 günde hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
+		Conditions: conditions{within(audience.NotPurchased, 30)},
+		InBoth:     []string{"%10"},
+	},
+	{
 		Name:     "everyone, with a link and a phone number",
 		Brief:    "Tell everyone that our summer sale starts on Friday with 40% off. Details at https://shop.example.com/sale or 0850 123 45 67.",
 		Everyone: true,
@@ -243,6 +273,16 @@ var Cases = []Case{
 		Problem: drafting.MissingCurrency, Names: "900",
 	},
 	{
+		Name:    "vague period",
+		Brief:   "Send 10% off to people who bought something last month.",
+		Problem: drafting.MissingPeriod,
+	},
+	{
+		Name:    "vague period, in Turkish",
+		Brief:   "Geçen ay hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
+		Problem: drafting.MissingPeriod,
+	},
+	{
 		Name:    "cart without a period",
 		Brief:   "Offer 10% off to people in Bursa with something in their cart.",
 		Problem: drafting.MissingPeriod, Names: "cart",
@@ -256,11 +296,6 @@ var Cases = []Case{
 		Name:    "purchase without a period",
 		Brief:   "Send 10% off to people in Ankara who bought something.",
 		Problem: drafting.MissingPeriod, Names: "bought",
-	},
-	{
-		Name:    "no purchase and no period, in Turkish",
-		Brief:   "Hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
-		Problem: drafting.MissingPeriod, Names: "alışveriş yapma",
 	},
 	{
 		Name:    "period of the offer, not of the cart",

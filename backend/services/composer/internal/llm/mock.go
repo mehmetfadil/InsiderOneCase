@@ -165,11 +165,15 @@ var (
 		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
 		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
 		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
-	// Only a period that reaches until now, not "valid for 3 days".
-	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(?:(\d+|one|bir)\s+)?(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
+	// Only an exact period that reaches until now, not "last month" or "valid for 3 days".
+	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(\d+|one|bir)\s+(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
 	mockCart   = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
 	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
 		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
+	mockVague = regexp.MustCompile(`\b(?:last|past|previous|this|son|gecen|bu)\s+(?:week|month|year|hafta|ay|yil)[a-z]{0,3}\b`)
+	// Words that mean all time.
+	mockNever = regexp.MustCompile(`\bnever\b|\bhic\b|\bdaha once\b|\b(?:bought|purchased|ordered|shopped)( anything)? before\b`)
+	mockEver  = regexp.MustCompile(`\bdaha once\b|\b(?:bought|purchased|ordered|shopped)( something)? before\b`)
 	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
 	mockCount = regexp.MustCompile(`\b(?:` + mockBefore + `\s+)?(\d+)(?:'?[a-z]{2,3})?\s+(?:` + mockAfter + `\s+)?` +
 		`(?:times|purchases|orders|kez|kere|defa|siparis|alisveris)\w*(?:\s+` + mockAfter + `)?`)
@@ -274,6 +278,17 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	recent := func(kind string, at []int) {
 		if at == nil {
 			return
+		}
+		if days == 0 && !mockVague.MatchString(folded) {
+			zero, one := 0, 1
+			switch {
+			case kind == "not_purchased" && mockNever.MatchString(folded):
+				answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "exactly", Count: &zero})
+				return
+			case kind == "purchased" && mockEver.MatchString(folded):
+				answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "at_least", Count: &one})
+				return
+			}
 		}
 		if days == 0 {
 			answer.NoPeriod = append(answer.NoPeriod, string(runes[at[0]:at[1]]))

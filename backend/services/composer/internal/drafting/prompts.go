@@ -28,7 +28,7 @@ conditions: only these exist, and all of them must be true for a person:
 - city: lives in one of the cities. Use the Turkish spelling, such as İstanbul.
 - added_to_cart: added something to the cart in the last X days.
 - purchased / not_purchased: bought something / nothing in the last X days.
-- purchase_count: number of purchases ever.
+- purchase_count: number of purchases ever. Without a period, "never bought anything" is exactly 0, and "bought before" is at_least 1. This is only for words that clearly mean all time, such as "never", "ever", "before", "hiç" or "daha önce"; just "bought something" needs a period.
 - total_spend: money spent in total, ever. Copy the token of the amount into amount. An amount without a token has no currency that the system knows: if the brief names another currency, report the condition in unsupported_conditions, otherwise in conditions_without_currency.
 Copy the comparison of the brief exactly, for a count as for an amount, and never change the number to fit another one:
 - more_than, without the value itself: "over 500 TL", "more than 3", "500 TL üstü", "500 TL üzeri", "3'ten fazla".
@@ -39,9 +39,9 @@ Copy the comparison of the brief exactly, for a count as for an amount, and neve
 A number without any of these, such as "3 purchases" or "spent 500 TL", does not say which one is meant. Report it in conditions_without_comparison.
 For the cart and purchase conditions, copy the words of the brief that give the period into period, such as "in the last 30 days". Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30.
 
-unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a count or total within a period, a period that is not the last X days ("since January", "more than 30 days ago"), a region instead of cities, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
+unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a count or total within a period, a period that ended before today ("more than 30 days ago"), a region instead of cities, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
 
-conditions_without_period: every cart or purchase condition for which the brief gives no period, in the words of the brief, such as "has something in the cart", "bought before" or "never bought anything". Leave it out of conditions. Never assume a period and never turn it into a number of purchases. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", is not the period of a condition. Words such as "recently" are not a period.
+conditions_without_period: every cart or purchase condition for which the brief gives no exact period, in the words of the brief, such as "has something in the cart" or "bought something". Leave it out of conditions. Never assume a period. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", is not the period of a condition. An exact period has a number, in digits or words, such as "last 30 days" or "son bir ay". Periods such as "last month", "geçen ay", "this week", "since January" or "recently" are not exact.
 
 conditions_without_comparison: every number of purchases or total without a comparison, in the words of the brief. Leave it out of conditions. Never assume "at least" or "exactly".
 

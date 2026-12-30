@@ -70,7 +70,7 @@ const ankara = `{"type":"city","cities":["Ankara"]}`
 func TestReadAudience(t *testing.T) {
 	const (
 		plain  = "Remind people in Ankara."
-		recent = "Thank people who bought something in the last week."
+		recent = "Thank people who bought something in the last 7 days."
 		offer  = "Send people in Ankara 20% off."
 		spent  = "Send people who spent over 500 TL 20% off."
 		role   = `{"token":"{{discount_1}}","role":"offer"}`
@@ -89,8 +89,12 @@ func TestReadAudience(t *testing.T) {
 		{"text after the JSON", plain, segmentJSON("everyone", "", "", "") + " Done.", "invalid"},
 		{"unknown field", plain, `{"sql":"SELECT 1",` + segmentJSON("everyone", "", "", "")[1:], "invalid"},
 		{"unknown condition", plain, segmentJSON("conditions", `{"type":"age"}`, "", ""), "invalid"},
-		{"period from the brief", recent, segmentJSON("conditions", `{"type":"purchased","period":"In the last  week","days":7}`, "", ""), "ok"},
-		{"days of 0", recent, segmentJSON("conditions", `{"type":"purchased","period":"in the last week","days":0}`, "", ""), "invalid"},
+		{"period from the brief", recent, segmentJSON("conditions", `{"type":"purchased","period":"In the last  7 days","days":7}`, "", ""), "ok"},
+		{"vague period", "People who bought something last month.", segmentJSON("conditions", `{"type":"purchased","period":"last month","days":30}`, "", ""), MissingPeriod},
+		{"vague period in Turkish", "Geçen ay alışveriş yapanlar", segmentJSON("conditions", `{"type":"purchased","period":"Geçen ay","days":30}`, "", ""), MissingPeriod},
+		{"period with a number in words", "Son bir ayda alışveriş yapanlar", segmentJSON("conditions", `{"type":"purchased","period":"Son bir ayda","days":30}`, "", ""), "ok"},
+		{"never bought", "People who never bought anything.", segmentJSON("conditions", `{"type":"purchase_count","comparison":"exactly","count":0}`, "", ""), "ok"},
+		{"days of 0", recent, segmentJSON("conditions", `{"type":"purchased","period":"in the last 7 days","days":0}`, "", ""), "invalid"},
 		{"assumed period", plain, segmentJSON("conditions", `{"type":"added_to_cart","period":"in the last 30 days","days":30}`, "", ""), "invalid"},
 		{"period without its words", plain, segmentJSON("conditions", `{"type":"not_purchased","period":" ","days":30}`, "", ""), "invalid"},
 		{"no period", plain, segmentJSONWithoutPeriod("conditions", ankara, "", `"has a cart"`, ""), MissingPeriod},
