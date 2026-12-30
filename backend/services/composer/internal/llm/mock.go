@@ -180,7 +180,11 @@ var (
 		`monday|tuesday|wednesday|thursday|friday|saturday|sunday|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|` +
 		`english|turkish|ingilizce|turkce|sms|email|instagram|whatsapp|hi|hello|hey|dear|merhaba|selam|sevgili|sayin|the|our|my|christmas|black|new year|ramazan|bayram|yilbasi|gunu)\b`)
 	mockEveryone = regexp.MustCompile(`\b(everyone|everybody|all (of )?(our |the )?(customers|users|people|subscribers|members)|` +
-		`herkes\w*|tum (kullanici|musteri|uye|abone)\w*|butun (kullanici|musteri|uye)\w*)`)
+		`herkes\w*|tum (kullanici|musteri|uye|abone)\w*|butun (kullanici|musteri|uye)\w*|her (bir )?(musteri|kullanici|uye|abone)(m[iu]z)?y?[ae]\b)`)
+	// Only before words that go on with a sentence about the people: "every
+	// customer order" and "each user account" are about something else.
+	mockEvery = regexp.MustCompile(`\b((?:every|each)(?: one)?(?: of)?(?: our| the| my)? (?:customer|user|person|people|member|subscriber|shopper|client)s?)` +
+		`(?: ?$| ?[.,;:!?(]| (?:\{\{|\d|(?:who|whose|that|in|from|near|around|living|based|located|with|a|an|the|our|their|to|about|for|and|on|this|today|tomorrow|now|can|will|free|by|until)\b))`)
 	// Conditions that the system does not support, as quoted in the answer.
 	mockUnsupported = regexp.MustCompile(`\b((who|that) (like|love|prefer)s?\b[^.,;]*|(interested in|fans of) [^.,;]*|(women|men|female|male)\b( customers| users)?|` +
 		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
@@ -410,6 +414,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		answer.NoCurrency = append(answer.NoCurrency, r.read(at))
 	}
 
+	every := r.every(folded)
 	conditions, noPeriod := r.actions(folded, numbers)
 	answer.Conditions = append(answer.Conditions, conditions...)
 	answer.NoPeriod = append(answer.NoPeriod, noPeriod...)
@@ -418,7 +423,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	switch {
 	case len(answer.Conditions) > 0:
 		answer.Audience = "conditions"
-	case mockEveryone.MatchString(folded):
+	case every, mockEveryone.MatchString(folded):
 		answer.Audience = "everyone"
 	}
 

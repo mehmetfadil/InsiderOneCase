@@ -6,7 +6,7 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-The whole flow exists end to end, in the web interface and over the API: briefs, audiences, texts, follow-ups and retries in `composer`, approval, sending from `delivery` to the mock provider, live statistics in `tracking`, consent changes, the `Host` and origin check, and metrics. The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API. The sections below are requirements; the README describes what is implemented and its limitations. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+The whole flow exists end to end, in the web interface and over the API: briefs, audiences, texts, follow-ups and retries in `composer`, approval, sending from `delivery` to the mock provider, live statistics in `tracking`, consent changes, the `Host` and origin check, and metrics. The real Claude API has not been tried yet, only the mock LLM, a simulated API and, for the eval set, DeepSeek (`docs/deepseek-eval-output.txt`). The sections below are requirements; the README describes what is implemented and its limitations. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 

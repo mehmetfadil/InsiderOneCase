@@ -119,6 +119,20 @@ func (r *mockReader) alternatives() []string {
 	return found
 }
 
+// mockMorePeople are next to "every customer" when the brief has two groups.
+var mockMorePeople = regexp.MustCompile(`\b(?:ppl|people|persons?|customers?|users?|members?|subscribers?|shoppers?|clients?|those|everyone|everybody|anyone)\b|\b(?:and|or|plus)(?: also)?(?: to| for)? $`)
+
+// every reads "every customer" as all customers. With another group of people
+// it stays unread, so that the mock asks instead of dropping one of them.
+func (r *mockReader) every(folded string) bool {
+	at := mockEvery.FindStringSubmatchIndex(folded)
+	if at == nil || mockMorePeople.MatchString(folded[:at[2]]) || mockMorePeople.MatchString(folded[at[3]:]) {
+		return false
+	}
+	r.read(at[2:4])
+	return true
+}
+
 // mockHolidays name people but are about a day.
 var mockHolidays = regexp.MustCompile(`\b(?:anneler|babalar|ogretmenler|sevgililer|kadinlar|calisanlar) gun(?:u|leri)[a-z]*|\b(?:mother|father|women|valentine|teacher)'?s'? day\b`)
 
