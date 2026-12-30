@@ -138,14 +138,14 @@ func TestRequestsStopWhateverTheModelSays(t *testing.T) {
 		{"Tell people in Ankara, no mobile stuff.", reporting(silent, "channel_wishes", "no mobile stuff"), "no mobile stuff", channelsMessage},
 		{"Tell people in Ankara when the moon is full.", reporting(silent, "time_wishes", "when the moon is full"), "when the moon is full", timeMessage},
 	} {
-		_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief))
+		_, err := ReadAudience(context.Background(), &scripted{answer: test.answer}, masking.Mask(test.brief), testNow)
 		problem, ok := err.(*Problem)
 		if !ok || problem.Kind != UnsupportedRequest || problem.Message != test.message || len(problem.Conditions) != 1 || problem.Conditions[0] != test.quote {
 			t.Errorf("%q: got %+v", test.brief, err)
 		}
 	}
 	for _, list := range []string{"channel_wishes", "time_wishes", "people_wishes"} {
-		_, err := ReadAudience(context.Background(), &scripted{answer: strings.Replace(silent, `"`+list+`":[],`, "", 1)}, masking.Mask("Tell people in Ankara."))
+		_, err := ReadAudience(context.Background(), &scripted{answer: strings.Replace(silent, `"`+list+`":[],`, "", 1)}, masking.Mask("Tell people in Ankara."), testNow)
 		if outcome(t, err) != "invalid" {
 			t.Errorf("without %s: got %v", list, err)
 		}

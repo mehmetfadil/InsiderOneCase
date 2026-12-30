@@ -180,7 +180,7 @@ func (w *Worker) brief(ctx context.Context, cancel func(), c *Campaign) error {
 	t := c.last()
 	// A retry keeps an audience that was already found.
 	if t.Segment == nil {
-		found, err := drafting.ReadAudience(ctx, w.client, t.brief)
+		found, err := drafting.ReadAudience(ctx, w.client, t.brief, time.Now())
 		var problem *drafting.Problem
 		if errors.As(err, &problem) {
 			return w.finish(ctx, c.ID, t, func(t *Turn, _ time.Time) {

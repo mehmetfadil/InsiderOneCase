@@ -388,6 +388,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 ### Periods and amounts in a brief
 
 - The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. "Last month" and similar periods without a number stop the brief. "Last one month" counts as 30 days and "last one year" as 365.
+- The current calendar year ("2026 yılında", "2026'da", "in 2026") means from 1 January, midnight in Turkey, until now; the backend takes the year from its clock. The audience shows it as "since 1 January 2026". Any other year, or a part of a year ("in March 2026"), stops the brief, and so does "this year" or "bu yıl". The common spellings are known; others, such as "2026'dan beri", stop too.
 - "Never bought" and "bought before" mean no purchase and at least one purchase, ever. "Never", "hiç", "hiçbir şey almayan" and "nothing at all" mean this also next to a period for another action; with a period of their own ("son 30 günde hiç alışveriş yapmayanlar") they mean that period.
 - A plain period such as "30 gün" or "30 days" counts as the last 30 days if it belongs to the audience. Whether it does is decided by the words next to it.
 - The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without a currency stops the brief. An amount in the offer without one ("900 off") is not masked, not required in the messages and not checked when it is missing.

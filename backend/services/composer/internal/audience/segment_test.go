@@ -102,6 +102,28 @@ func TestSegments(t *testing.T) {
 	}
 }
 
+// A calendar year begins at midnight in Turkey.
+func TestCalendarYearInSQL(t *testing.T) {
+	ctx := context.Background()
+	db := testenv.Database(t, migrations.FS)
+	for i, bought := range []time.Time{
+		time.Date(2020, time.December, 31, 20, 59, 59, 0, time.UTC),
+		time.Date(2020, time.December, 31, 21, 0, 0, 0, time.UTC),
+	} {
+		user := User{FirstName: "Ali", LastName: "Test", City: "Ankara", Email: fmt.Sprintf("%d@example.com", i), Phone: fmt.Sprintf("+90000000000%d", i),
+			SMSConsent: true, CartAdditions: []time.Time{bought}, Purchases: []Purchase{{100_00, bought}}}
+		if _, err := StoreUser(ctx, db, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, kind := range []string{AddedToCart, Purchased, NotPurchased} {
+		segment, err := Count(ctx, db, Rule{Conditions: []Condition{{Type: kind, Days: 1, Year: 2021}}})
+		if err != nil || segment.Matched != 1 {
+			t.Errorf("%s: got %d people, %v", kind, segment.Matched, err)
+		}
+	}
+}
+
 func TestInvalidRules(t *testing.T) {
 	one := func(c Condition) Rule { return Rule{Conditions: []Condition{c}} }
 	for name, rule := range map[string]Rule{
@@ -112,6 +134,7 @@ func TestInvalidRules(t *testing.T) {
 		"blank city":                one(Condition{Type: City, Cities: []string{" "}}),
 		"no days":                   one(Condition{Type: AddedToCart}),
 		"negative days":             one(Condition{Type: Purchased, Days: -3}),
+		"impossible year":           one(Condition{Type: Purchased, Days: 1, Year: 20260}),
 		"no count":                  one(Condition{Type: PurchaseCount, Comparison: AtLeast}),
 		"unknown comparison":        one(Condition{Type: PurchaseCount, Comparison: "> 0 OR true", Count: ptr(1)}),
 		"at least 0 purchases":      one(Condition{Type: PurchaseCount, Comparison: AtLeast, Count: ptr(0)}),

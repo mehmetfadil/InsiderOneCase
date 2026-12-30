@@ -33,6 +33,7 @@ type Reading struct {
 	Words   []Word
 	Actions []Action
 	text    string
+	brief   []rune
 }
 
 // Turkish endings of a verb that say something about people: "-an", "-anlara",
@@ -108,7 +109,7 @@ var (
 // proof that there is none.
 func ReadActions(brief string) Reading {
 	runes := []rune(brief)
-	r := Reading{text: foldRunes(runes)}
+	r := Reading{text: foldRunes(runes), brief: runes}
 	r.readWords(runes)
 	used := map[int]bool{}
 	add := func(kind string, words ...int) {

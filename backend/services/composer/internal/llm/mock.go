@@ -395,7 +395,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 			answer.Conditions = append(answer.Conditions, condition)
 		}
 	}
-	if count, at := mockCount.FindStringSubmatch(folded), mockCount.FindStringIndex(folded); count != nil && !r.inOffer(at) {
+	if count, at := r.count(folded); count != nil && !r.inOffer(at) {
 		n, _ := strconv.Atoi(count[2])
 		compare(mockCondition{Type: "purchase_count", Comparison: mockComparison(count[1], count[3], count[4]), Count: &n}, at)
 	}

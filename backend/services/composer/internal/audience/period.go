@@ -2,6 +2,7 @@ package audience
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,7 @@ const (
 type Period struct {
 	Start, End int // in characters
 	Days       int
+	Year       int // for a calendar year, such as "2026 yılında", instead of Days
 	About      string
 }
 
@@ -36,6 +38,15 @@ var (
 		`(?:(last|past|previous|son|gecen|gectigimiz) ?)?` +
 		`(\d{1,4}|on bes|[a-z]+)[ -]?(day|week|month|year|gun|hafta|ay|yil)` +
 		`(s|d[iu]r|luk|lik|[iu]n|[dt][ae](?:ki)?|[dt][ae]n|[iu]|l[ae]r[iu]n[dt][ae])?( icinde| icerisinde| boyunca| icin| zarfinda| suresince)?)(?:$|[^\w-])`)
+	anyYear = regexp.MustCompile(`(?:^|[^\w.,'{-])(` + wholeYear + `)(?:$|[^\w'-])`)
+	// A number of a year, but not "2000 days".
+	yearNumber = regexp.MustCompile(`(?:^|\D)(` + aYear + `)(?:$|\D)`)
+	daysAfter  = regexp.MustCompile(`^[ -]?(?:days?|weeks?|months?|(?:gun|hafta|ay)(?:d[ae](?:ki)?|d[iu]r|l[iu]k)?)\b`)
+	// With these, only a part of the year is meant, or more than one year.
+	partBefore = regexp.MustCompile(`\b(?:` + partOfYear + `|early|late|mid|start|beginning|end|half|quarter|of|not|except|` +
+		aYear + `(?:'?[dt][ae])?(?:,| ?-| (?:ve|veya|ya da|ile|and|or))) $`)
+	partAfter = regexp.MustCompile(`^(?:,? (?:ve|veya|ya da|ile|and|or|to|until)(?: in)?|,| ?-) ?` + aYear + `|^ (?:` + partOfYear + `|before|after|until|since|except|or (?:earlier|later|before|after)|` +
+		`(?:ilk|son|first|last) (?:[a-z0-9]+ )?(?:yari|ceyrek|gun|hafta|ay|half|quarter|day|week|month))`)
 	notUntilNow     = regexp.MustCompile(`^ ?(?:once|ago|oncesi|onceki|or more|or longer|veya daha|ve daha|ve uzeri|uzeri|ustu|fazla|uzun|az|asan|gecmis|sonra|and older|earlier)`)
 	boundBefore     = regexp.MustCompile(`(?:more than|less than|at least|at most|over|under|older than|en az|en fazla|en cok) $`)
 	offerAfter      = regexp.MustCompile(`^(?: \w+)? ?(?:gecerli|valid|iade|return|kargo|teslim|deliver|garanti|warranty|taksit|deneme|trial|sure[cn]|suruyor|kaldi|remaining|to go|ucretsiz|kosulsuz|degisim|money|refund|guarantee)|^ (?:left|only|long)\b`)
@@ -44,6 +55,9 @@ var (
 	wordOfAudience  = whole(`(?:musteri|kullanici|uye|kisi|abone|sepet|alisveris|siparis|urun|satin)[a-z]*|hic|hicbir|` + opener.String() + `|(?:bought|buy|order(?:ed)?|purchase[ds]?|cart|basket|add(?:ed)?|anything|something|nothing|never|shopped)|[a-z]{2,}(?:y?[ae]n(?:l[ae]r[a-z]*)|m[aeiu]y[ae]n|y[ae]n)|` + mainCities + `[a-z']*`)
 	fillerOfPeriods = whole(`ve|de|da|the|to|and|ile|icin|olan`)
 )
+
+const partOfYear = `(?:(?:q[1-4]|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik|yaz|kis|bahar|sonbahar|ilkbahar|` +
+	`january|february|march|april|may|june|july|august|september|october|november|december|summer|winter|spring|autumn|fall)\b)`
 
 // The cities next to a period, to tell what it is about.
 const mainCities = `(?:istanbul|ankara|izmir|bursa|antalya|adana|konya|gaziantep|kayseri|eskisehir|trabzon|samsun|mersin|diyarbakir)`
@@ -72,7 +86,8 @@ func (r Reading) Periods() []Period {
 		if err != nil {
 			number = periodNumbers[group(3)]
 		}
-		if number == 0 {
+		// "2026 yılı" is no number of years.
+		if number == 0 || number >= 1900 && periodUnits[group(4)] == 365 {
 			from = at[2] + max(1, strings.IndexByte(text[at[2]:at[3]]+" ", ' '))
 			continue
 		}
@@ -84,7 +99,63 @@ func (r Reading) Periods() []Period {
 		found = append(found, p)
 		from = at[3]
 	}
+	for from := 0; from < len(text); {
+		at := anyYear.FindStringSubmatchIndex(text[from:])
+		if at == nil {
+			break
+		}
+		p := Period{Start: from + at[2], End: from + at[3]}
+		from = p.End
+		quote := text[p.Start:p.End]
+		number := yearNumber.FindStringSubmatch(quote)
+		p.Year, _ = strconv.Atoi(number[1])
+		switch {
+		case partBefore.MatchString(text[:p.Start]), partAfter.MatchString(text[p.End:]):
+			p.About = PeriodUnsupported
+		case strings.HasPrefix(quote, number[1]):
+			p.About = r.about(p, text, false, "", " icinde")
+		default:
+			p.About = r.about(p, text, false, "", "")
+		}
+		found = append(found, p)
+	}
+	slices.SortFunc(found, func(a, b Period) int { return a.Start - b.Start })
 	return found
+}
+
+// CalendarYear says which whole year a period quoted from a brief means. The
+// year is 0 if the quote names one but means something else, such as a month
+// of it. The reading has to be of the same text.
+func (r Reading) CalendarYear(quote string) (year int, named bool) {
+	folded := Fold(quote)
+	for _, at := range yearNumber.FindAllStringSubmatchIndex(folded, -1) {
+		if daysAfter.MatchString(folded[at[3]:]) {
+			continue
+		}
+		if named {
+			return 0, true
+		}
+		named = true
+	}
+	if !named {
+		return 0, false
+	}
+	for _, p := range r.Periods() {
+		if p.Year == 0 || p.About == PeriodUnsupported {
+			continue
+		}
+		for from := 0; ; {
+			at := strings.Index(r.text[from:], folded)
+			if at < 0 {
+				break
+			}
+			if from += at; p.Start < from+len(folded) && from < p.End {
+				return p.Year, true
+			}
+			from += len(folded)
+		}
+	}
+	return 0, true
 }
 
 // about looks at the words on both sides of a period.
@@ -103,7 +174,8 @@ func (r Reading) about(p Period, text string, last bool, ending, after string) s
 	audienceAfter, offerAfter := r.neighbour(p.End, 1)
 	inOwnPhrase := after == " icinde" || after == " icerisinde" || strings.HasPrefix(ending, "d") || strings.HasPrefix(ending, "t")
 	ofAudience, ofOffer := audienceBefore || audienceAfter, offerBefore || offerAfter
-	english := strings.HasPrefix(text[p.Start:], "in ") || strings.HasPrefix(text[p.Start:], "within ")
+	english := strings.HasPrefix(text[p.Start:], "in ") || strings.HasPrefix(text[p.Start:], "within ") ||
+		strings.HasPrefix(text[p.Start:], "during ") || strings.HasPrefix(text[p.Start:], "throughout ")
 	switch {
 	case len(r.Actions) == 0 && ofOffer:
 		return PeriodOfOffer // no condition needs a period
@@ -171,3 +243,6 @@ func (r Reading) About(quote string) string {
 		from = end
 	}
 }
+
+// Quote returns the words of a period.
+func (r Reading) Quote(p Period) string { return string(r.brief[p.Start:p.End]) }

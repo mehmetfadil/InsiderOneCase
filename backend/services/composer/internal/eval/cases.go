@@ -45,6 +45,11 @@ func within(kind string, days int) audience.Condition {
 	return audience.Condition{Type: kind, Days: days}
 }
 
+// thisYear is about the year of Now, of which 15 July is the 196th day.
+func thisYear(kind string) audience.Condition {
+	return audience.Condition{Type: kind, Days: 196, Year: 2026}
+}
+
 func purchases(comparison string, count int64) audience.Condition {
 	return audience.Condition{Type: audience.PurchaseCount, Comparison: comparison, Count: &count}
 }
@@ -555,6 +560,36 @@ var Cases = []Case{
 		Name:    "sending time, in Turkish",
 		Brief:   "Ankara'daki müşterilere %20 indirim, yarın saat 10'da gönder.",
 		Problem: drafting.UnsupportedRequest, Names: "yarın saat 10'da",
+	},
+	{
+		Name:       "current year, in Turkish",
+		Brief:      "2026 yılında alışveriş yapan müşterilere %20 indirim gönder.",
+		Conditions: conditions{thisYear(audience.Purchased)}, InBoth: []string{"%20"},
+	},
+	{
+		Name:       "current year for the cart and no purchase, in Turkish",
+		Brief:      "Ankara'da 2026'da sepetine ürün ekleyip almayanlara %15 indirim gönder.",
+		Conditions: conditions{city("Ankara"), thisYear(audience.AddedToCart), thisYear(audience.NotPurchased)}, InBoth: []string{"%15"},
+	},
+	{
+		Name:       "current year without a purchase",
+		Brief:      "Send 20% off to people who bought nothing during 2026.",
+		Conditions: conditions{thisYear(audience.NotPurchased)}, InBoth: []string{"20%"},
+	},
+	{
+		Name:       "year of the offer, in Turkish",
+		Brief:      "İstanbul'daki müşterilere 2026 koleksiyonu için %20 indirim gönder.",
+		Conditions: conditions{city("İstanbul")}, InBoth: []string{"%20"},
+	},
+	{
+		Name:    "past year",
+		Brief:   "Send 20% off to people who bought something in 2025.",
+		Problem: drafting.UnsupportedCondition, Names: "in 2025",
+	},
+	{
+		Name:    "future year, in Turkish",
+		Brief:   "2027 yılında alışveriş yapan müşterilere %20 indirim gönder.",
+		Problem: drafting.UnsupportedCondition, Names: "2027 yılında",
 	},
 	{
 		Name:    "limit on the number of people",

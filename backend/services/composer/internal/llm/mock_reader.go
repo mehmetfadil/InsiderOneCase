@@ -163,6 +163,17 @@ func (r *mockReader) reportPeriods() {
 	}
 }
 
+// count finds the first number of purchases. "2026'da alışveriş" has none.
+func (r *mockReader) count(folded string) (count []string, at []int) {
+	periods := r.Periods()
+	for _, at := range mockCount.FindAllStringSubmatchIndex(folded, -1) {
+		if !slices.ContainsFunc(periods, func(p audience.Period) bool { return p.Year != 0 && p.Start < at[5] && at[4] < p.End }) {
+			return mockCount.FindStringSubmatch(folded[at[0]:at[1]]), at[:2]
+		}
+	}
+	return nil, nil
+}
+
 // withinPeriod is true for a number of purchases directly next to a period, or
 // if the brief has a period and it can only be about purchases.
 func (r *mockReader) withinPeriod(at []int) bool {
