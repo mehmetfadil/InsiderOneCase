@@ -339,6 +339,11 @@ var Cases = []Case{
 		Problem: drafting.UnsupportedCurrency, Names: "20 euro",
 	},
 	{
+		Name:    "amount partly in words, in Turkish",
+		Brief:   "İki bin 500 TL üzeri harcayan müşterilere %10 indirim gönder.",
+		Problem: drafting.UnclearAmount, Names: "bin 500 TL",
+	},
+	{
 		Name:    "no audience",
 		Brief:   "Send a 10% off coupon this weekend.",
 		Problem: drafting.MissingAudience,

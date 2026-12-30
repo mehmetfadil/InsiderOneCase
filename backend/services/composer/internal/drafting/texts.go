@@ -119,7 +119,7 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 	masked := Texts{SMS: masker.Mask(current.SMS), EmailSubject: masker.Mask(current.EmailSubject), EmailBody: masker.Mask(current.EmailBody)}
 	inTexts := len(masker.Tokens)
 	maskedRequest := masker.Mask(request)
-	if err := checkCurrency(masking.Find(request)); err != nil {
+	if err := checkAmounts(masking.Mask(request)); err != nil {
 		return Rewritten{}, err
 	}
 

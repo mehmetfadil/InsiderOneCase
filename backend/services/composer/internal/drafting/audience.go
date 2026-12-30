@@ -47,7 +47,7 @@ type segmentAnswer struct {
 // ReadAudience asks who should get the campaign. It returns a *Problem if the
 // brief cannot be used, and an *llm.Error if there is no valid answer.
 func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) (Audience, error) {
-	if err := checkCurrency(brief.Tokens); err != nil {
+	if err := checkAmounts(brief); err != nil {
 		return Audience{}, err
 	}
 	tokens := []tokenInput{}

@@ -174,6 +174,36 @@ func TestMaskOtherSpellings(t *testing.T) {
 	}
 }
 
+func TestUnclearAmounts(t *testing.T) {
+	for text, want := range map[string]string{
+		"over 1234 500 TL":            "1234 500 TL",
+		"iki bin 500 TL üzeri":        "bin 500 TL",
+		"İKİ BİN 500 TL":              "BİN 500 TL",
+		"2\u00a0bin,500 TL":           "2\u00a0bin,500 TL",
+		"over 2. 500 TL":              "2. 500 TL",
+		"over 2_500 TL":               "2_500 TL",
+		"over 1.500 000 TL":           "1.500 000 TL",
+		"2\n500 TL":                   "2\n500 TL",
+		"500 TL 50 kuruş":             "500 TL 50",
+		"₺1 5000":                     "₺1 5000",
+		"₺5 bin 50":                   "₺5 bin 50",
+		"500 TL bin":                  "500 TL bin",
+		"₺5 k, 1234 500 TL 3":         "₺5 k|1234 500 TL 3",
+		"2 500 TL, 2 bin 500 TL":      "",
+		"3 ürün 500 TL, 3x500 TL":     "",
+		"31.12.2026. 500 TL indirim":  "",
+		"1. 50 TL, 500 TL Bingöl":     "",
+		"%20 500 TL 30% ve ₺5 binden": "",
+		"500 TL. 3 gün, 500 TL'm":     "",
+		"500 TL\n3 gün geçerli":       "",
+		"Kabin 500 TL, 500 TL kupon":  "",
+	} {
+		if got := strings.Join(Mask(text).UnclearAmounts(), "|"); got != want {
+			t.Errorf("UnclearAmounts(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestEqual(t *testing.T) {
 	tests := []struct {
 		kind Kind

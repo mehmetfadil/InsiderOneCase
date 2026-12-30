@@ -202,6 +202,20 @@ func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
 	}
 }
 
+func TestAmountThatMayBeIncompleteStops(t *testing.T) {
+	client := &scripted{}
+	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over iki bin 500 TL."))
+	var problem *Problem
+	if !errors.As(err, &problem) || problem.Kind != UnclearAmount || client.calls != 0 || problem.CanRetry ||
+		len(problem.Conditions) != 1 || problem.Conditions[0] != "bin 500 TL" {
+		t.Errorf("brief: %+v, %v after %d calls", problem, err, client.calls)
+	}
+	_, err = Rewrite(context.Background(), client, Texts{"a", "b", "c"}, "Make it 1234 500 TL", nil)
+	if outcome(t, err) != UnclearAmount || client.calls != 0 {
+		t.Errorf("follow-up: %v after %d calls", err, client.calls)
+	}
+}
+
 func TestIdentityNumbersAreAlwaysIgnored(t *testing.T) {
 	for token, value := range map[string]string{
 		"national_id_1": "12345678901", "card_1": "4111 1111 1111 1111", "iban_1": "TR33 0006 1005 1978 6457 8413 26",

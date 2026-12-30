@@ -157,6 +157,40 @@ func Equal(a, b Token) bool {
 	return a.Kind == b.Kind && canonical(a.Kind, a.Value) == canonical(b.Kind, b.Value)
 }
 
+// A number or a multiplier next to an amount: the amount may be only a part of
+// what was meant, as in "1234 500 TL" or "iki bin 500 TL".
+var (
+	partBefore = regexp.MustCompile(`(?:\d+(?:[.,]\d+)*(?i: ?` + shortMultiplier + `)?|(?:\d+ ?|^|[^\p{L}])(?i:` + longMultiplier + `))[\s_.,'/:*-]?$|(?:^|[^\d.,])\d{1,3}[.,] $`)
+	partAfter  = regexp.MustCompile(`^ ?(?:\d+(?:[.,]\d+)*|(?i:` + longMultiplier + `|` + shortMultiplier + `)(?:[^\p{L}]|$))`)
+	thousands  = regexp.MustCompile(`^\d{3}(?:\D|$)`)
+)
+
+// UnclearAmounts returns the amounts in lira that may have been read only in
+// part, as written in the text and with what stands next to them.
+func (m Masked) UnclearAmounts() []string {
+	var unclear []string
+	for _, t := range m.Tokens {
+		before, after, ok := strings.Cut(m.Text, t.Placeholder())
+		if !ok || t.Kind != Amount {
+			continue
+		}
+		left, right := newPlainText(before), newPlainText(after)
+		start, end := len(before), 0
+		// "3. 500 TL" can be 3500, but "2026. 500 TL" and "3. 50 TL" cannot.
+		if at := partBefore.FindStringIndex(left.text); at != nil &&
+			(!strings.HasSuffix(left.text, ". ") && !strings.HasSuffix(left.text, ", ") || thousands.MatchString(Plain(t.Value))) {
+			start, _ = left.original(at[0], at[1])
+		}
+		if at := partAfter.FindStringIndex(right.text); at != nil {
+			_, end = right.original(at[0], at[1])
+		}
+		if start < len(before) || end > 0 {
+			unclear = append(unclear, strings.Trim(before[start:]+t.Value+after[:end], " \n,;:()"))
+		}
+	}
+	return unclear
+}
+
 func canonical(kind Kind, value string) string {
 	value = Plain(value)
 	switch kind {

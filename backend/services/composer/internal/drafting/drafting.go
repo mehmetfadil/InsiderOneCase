@@ -38,6 +38,7 @@ const (
 	UnsupportedBrief     = "unsupported_brief"
 	UnsupportedCondition = "unsupported_condition"
 	UnsupportedCurrency  = "unsupported_currency"
+	UnclearAmount        = "unclear_amount"
 	MissingPeriod        = "missing_period"
 	MissingComparison    = "missing_comparison"
 	MissingCurrency      = "missing_currency"
@@ -51,23 +52,30 @@ const (
 // Error leaves out the conditions, which quote the brief.
 func (p *Problem) Error() string { return p.Kind }
 
-// checkCurrency finds amounts that are not in lira. Claude would only see a
-// token, so this has to happen before the call.
-func checkCurrency(tokens []masking.Token) error {
+// checkAmounts finds amounts that are not in lira or not complete. Claude would
+// only see a token, so this has to happen before the call.
+func checkAmounts(text masking.Masked) error {
 	var amounts []string
-	for _, t := range tokens {
+	for _, t := range text.Tokens {
 		if t.Kind == masking.Foreign {
 			amounts = append(amounts, t.Value)
 		}
 	}
-	if amounts == nil {
-		return nil
+	if amounts != nil {
+		return &Problem{
+			Kind:       UnsupportedCurrency,
+			Message:    "Only Turkish lira is supported. Give every amount in lira.",
+			Conditions: amounts,
+		}
 	}
-	return &Problem{
-		Kind:       UnsupportedCurrency,
-		Message:    "Only Turkish lira is supported. Give every amount in lira.",
-		Conditions: amounts,
+	if amounts = text.UnclearAmounts(); amounts != nil {
+		return &Problem{
+			Kind:       UnclearAmount,
+			Message:    `An amount has another number next to it, so it is not clear how much is meant. Write the amount in digits, for example "2.500 TL", and put a word between it and any other number.`,
+			Conditions: amounts,
+		}
 	}
+	return nil
 }
 
 var kindNames = map[masking.Kind]string{
