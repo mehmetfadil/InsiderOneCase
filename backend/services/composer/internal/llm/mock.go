@@ -134,7 +134,7 @@ var (
 	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
 		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
 	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
-	mockCount = regexp.MustCompile(`\b(at least|more than|at most|fewer than|less than|exactly|en az|en fazla|tam)?\s*(\d+)\s*('?\w{2,3} (fazla|az) )?(\w+ )?(times|purchases|orders|kez|kere|defa|siparis|alisveris)`)
+	mockCount = regexp.MustCompile(`\b(at least|more than|at most|fewer than|less than|exactly|en az|en fazla|tam)?\s*(\d+)\s*('?\w{2,3} (fazla|az) )?(times|purchases|orders|kez|kere|defa|siparis|alisveris)`)
 	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(more than|over|above|at least|less than|under|at most|exactly)?\s*(?:a total of\s+)?(\{\{amount_\d+\}\})|` +
 		`(\{\{amount_\d+\}\})('?\w+)?\s*(\w+)?\s*(\w+ )?(harca|alisveris yap)`)
 

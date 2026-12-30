@@ -65,6 +65,12 @@ var Cases = []Case{
 		InBoth:     []string{"YAZ20", "%20"},
 	},
 	{
+		Name:       "period before the purchase",
+		Brief:      "Ankara'da son 2 ayda alışveriş yapmayanlara GERIDON100 kuponunu gönder.",
+		Conditions: conditions{city("Ankara"), within(audience.NotPurchased, 60)},
+		InBoth:     []string{"GERIDON100"},
+	},
+	{
 		Name:       "amount for the audience",
 		Brief:      "Thank customers in Bursa who spent over 500 TL with 20% off.",
 		Conditions: conditions{city("Bursa"), spend(audience.AtLeast, 500)},
