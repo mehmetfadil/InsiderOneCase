@@ -46,6 +46,8 @@ channel_wishes: every wish to send only the SMS or only the email, to leave one 
 
 time_wishes: every wish about when to send the messages, such as "send it on Monday" or "yarın saat 10'da gönder", quoted exactly. Not a date of the offer, such as "valid until tomorrow", "bu hafta sonu indirim" or "14 Şubat'a özel".
 
+people_wishes: every wish about how many people get the campaign, such as "send to at most 100 people", "en fazla 100 kişiye gönder" or "ilk 100 kişiye", quoted exactly. Everyone who matches gets it. Not a condition about each person ("at most 2 orders", "en fazla 2 sipariş verenler") and not a fact in the offer ("100 people already bought this"). If it is not clear, report it.
+
 unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a count or total within a period, a period that ended before today ("more than 30 days ago"), a region instead of cities, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
 
 not_understood: every part about the audience that you do not understand or that can be read in two ways, in the words of the brief. Never leave out a part of the audience without reporting it here or in one of the other lists.
@@ -142,6 +144,7 @@ var segmentSchema = json.RawMessage(`{
 		]}},
 		"channel_wishes": {"type": "array", "items": {"type": "string"}},
 		"time_wishes": {"type": "array", "items": {"type": "string"}},
+		"people_wishes": {"type": "array", "items": {"type": "string"}},
 		"unsupported_conditions": {"type": "array", "items": {"type": "string"}},
 		"not_understood": {"type": "array", "items": {"type": "string"}},
 		"conditions_without_period": {"type": "array", "items": {"type": "string"}},
@@ -152,7 +155,7 @@ var segmentSchema = json.RawMessage(`{
 			"role": {"type": "string", "enum": ["audience", "offer", "ignored"]}
 		}, "required": ["token", "role"], "additionalProperties": false}}
 	},
-	"required": ["request", "ignored_parts", "audience", "conditions", "channel_wishes", "time_wishes", "unsupported_conditions", "not_understood", "conditions_without_period", "conditions_without_comparison", "conditions_without_currency", "tokens"],
+	"required": ["request", "ignored_parts", "audience", "conditions", "channel_wishes", "time_wishes", "people_wishes", "unsupported_conditions", "not_understood", "conditions_without_period", "conditions_without_comparison", "conditions_without_currency", "tokens"],
 	"additionalProperties": false
 }`)
 

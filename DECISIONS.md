@@ -248,10 +248,11 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 - In a follow-up, the mock LLM accounts for every word as well. If it understands only a part, as in "shorter and friendlier", it changes nothing and names the rest. A wish for other people next to a text change is refused with a notice, and the text is changed. Claude reports the parts of a follow-up that it does not understand in a field of its answer.
 - The backend checks Claude's answer without a model: if the brief clearly says that its audience added something to the cart, bought or did not buy, and the rule has no matching condition, the answer is rejected and retried. Only forms about people count ("almayanlar", "who bought"), not the offer or the messages ("alışverişini tamamla", "sepetindeki ürünler seni bekliyor"), because a false alarm would reject every retry.
 
-**No choice of channels, no scheduling:** Every campaign uses both SMS and email, and messages are sent when the campaign is approved. A brief or follow-up that asks for something else stops with its own problem, `unsupported_request`, which quotes the wish.
+**No choice of channels, no scheduling, no number of people:** Every campaign uses both SMS and email, and messages are sent when the campaign is approved. A brief or follow-up that asks for something else stops with its own problem, `unsupported_request`, which quotes the wish.
 - Channels: "only email", "no SMS", "SMS or email" and other channels such as WhatsApp stop. A brief that names one channel for the sending without "only" ("SMS gönder", "send an email to ...") is not clear, so it stops too. Both channels together, or a wish about the text of one ("SMS kısa olsun"), go on.
 - Sending time: "yarın saat 10'da gönder" and "send it on Monday" stop. Dates of the offer go on, such as "yarına kadar geçerli" or "14 Şubat'a özel". A weekend next to a discount counts as a date of the offer.
-- The backend finds the common phrases itself, with the same code for Claude and the mock LLM, and Claude reports the others in two fields of its answer.
+- Number of people: "en fazla 100 kişiye", "ilk 100 kişiye" and "send to 100 customers" stop, because the system has no rule for whom to leave out. "At most 2 orders" is a condition and goes on. An unclear one, such as "ilk 100 müşteriye özel indirim", stops.
+- The backend finds the common phrases itself, with the same code for Claude and the mock LLM, and Claude reports the others in fields of its answer.
 
 **Why (audience):** An empty segment rule would mean sending to everyone. The backend cannot check that Claude judged "everyone" correctly, so the marketer sees "everyone" and the number of people before approving.
 

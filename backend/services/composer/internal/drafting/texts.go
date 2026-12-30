@@ -131,7 +131,7 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 	}
 	whole := masking.Masked{Text: maskedRequest, Tokens: masker.Tokens}
 	// The clear ones are found before the call.
-	if wishes, err := readRequests(whole, false, nil, nil); err != nil {
+	if wishes, err := readRequests(whole, false, nil, nil, nil); err != nil {
 		return Rewritten{}, err
 	} else if problem := wishes.problem(); problem != nil {
 		return Rewritten{Texts: current}, problem
@@ -170,7 +170,7 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 	if answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.NotUnderstood == nil {
 		return Rewritten{}, llm.InvalidAnswer("The answer did not have the required form.")
 	}
-	wishes, err := readRequests(whole, false, answer.ChannelWishes, answer.TimeWishes)
+	wishes, err := readRequests(whole, false, answer.ChannelWishes, answer.TimeWishes, nil)
 	if err != nil {
 		return Rewritten{}, err
 	}

@@ -557,6 +557,21 @@ var Cases = []Case{
 		Problem: drafting.UnsupportedRequest, Names: "yarın saat 10'da",
 	},
 	{
+		Name:    "limit on the number of people",
+		Brief:   "Send 20% off to at most 100 people in Ankara.",
+		Problem: drafting.UnsupportedRequest, Names: "at most 100 people",
+	},
+	{
+		Name:    "limit on the number of people, in Turkish",
+		Brief:   "Ankara'daki müşterilere %20 indirim, en fazla 100 kişiye gönder.",
+		Problem: drafting.UnsupportedRequest, Names: "en fazla 100 kişiye",
+	},
+	{
+		Name:    "first people next to a number of orders, in Turkish",
+		Brief:   "En fazla 2 sipariş veren ilk 100 kişiye %20 indirim gönder.",
+		Problem: drafting.UnsupportedRequest, Names: "ilk 100 kişiye",
+	},
+	{
 		Name:    "percentage in words",
 		Brief:   "Offer thirty percent off to customers in Ankara.",
 		Problem: drafting.UnclearAmount, Names: "thirty percent",

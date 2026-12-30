@@ -244,6 +244,7 @@ type mockSegmentAnswer struct {
 	// Always empty: the caller finds these by itself.
 	ChannelWishes []string   `json:"channel_wishes"`
 	TimeWishes    []string   `json:"time_wishes"`
+	PeopleWishes  []string   `json:"people_wishes"`
 	Unsupported   []string   `json:"unsupported_conditions"`
 	NotUnderstood []string   `json:"not_understood"`
 	NoPeriod      []string   `json:"conditions_without_period"`
@@ -353,7 +354,7 @@ func unknownPlaces(text string) []string {
 func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(norm.NFC.String(in.Brief))
 	answer := mockSegmentAnswer{
-		Request: "campaign", IgnoredParts: ignored, Audience: "missing", Conditions: []mockCondition{}, ChannelWishes: []string{}, TimeWishes: []string{}, Unsupported: []string{},
+		Request: "campaign", IgnoredParts: ignored, Audience: "missing", Conditions: []mockCondition{}, ChannelWishes: []string{}, TimeWishes: []string{}, PeopleWishes: []string{}, Unsupported: []string{},
 		NotUnderstood: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
 	}
 	folded := string(fold(campaign))

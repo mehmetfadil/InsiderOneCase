@@ -57,7 +57,7 @@ func segmentJSON(audience, conditions, unsupported, tokens string) string {
 
 func segmentJSONWithoutPeriod(audience, conditions, unsupported, withoutPeriod, tokens string) string {
 	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
-		`],"channel_wishes":[],"time_wishes":[],"unsupported_conditions":[` + unsupported + `],"not_understood":[],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"conditions_without_currency":[],"tokens":[` + tokens + `]}`
+		`],"channel_wishes":[],"time_wishes":[],"people_wishes":[],"unsupported_conditions":[` + unsupported + `],"not_understood":[],"conditions_without_period":[` + withoutPeriod + `],"conditions_without_comparison":[],"conditions_without_currency":[],"tokens":[` + tokens + `]}`
 }
 
 // reporting fills one of the empty lists of an answer.

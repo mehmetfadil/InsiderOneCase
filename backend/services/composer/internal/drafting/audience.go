@@ -35,6 +35,7 @@ type segmentAnswer struct {
 	} `json:"conditions"`
 	ChannelWishes           []string `json:"channel_wishes"`
 	TimeWishes              []string `json:"time_wishes"`
+	PeopleWishes            []string `json:"people_wishes"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
 	NotUnderstood           []string `json:"not_understood"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
@@ -77,7 +78,7 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
+	if answer.IgnoredParts == nil || answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.PeopleWishes == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
 		answer.ConditionsWithoutPeriod == nil || answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
@@ -95,7 +96,7 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 
 	// Reported at once, even if a token is missing from the rest of the answer:
 	// an amount such as "last cart above 500 TL" has no place in it.
-	wishes, err := readRequests(brief, true, answer.ChannelWishes, answer.TimeWishes)
+	wishes, err := readRequests(brief, true, answer.ChannelWishes, answer.TimeWishes, answer.PeopleWishes)
 	if err != nil {
 		return result, err
 	}
@@ -137,7 +138,7 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 		}
 	}
 	// "SMS gönderme" is understood, as a wish.
-	notUnderstood = slices.DeleteFunc(notUnderstood, func(part string) bool { return covered(part, wishes.channels) || covered(part, wishes.times) })
+	notUnderstood = slices.DeleteFunc(notUnderstood, func(part string) bool { return covered(part, wishes.all()) })
 	if problem := audienceProblem(wishes, unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
 	}

@@ -9,7 +9,8 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/masking"
 )
 
-// Wishes that the system cannot fulfil: a choice of channels and a sending time.
+// Wishes that the system cannot fulfil: a choice of channels, a sending time and
+// a number of people.
 // The model has to report them too, but the clear ones are found here, so that
 // they stop a brief or a follow-up whatever the model says.
 
@@ -18,6 +19,8 @@ const (
 		"It cannot be limited to one channel or use another one. Remove this part, or ask for both SMS and email."
 	timeMessage = `Messages cannot be scheduled. They are sent as soon as the campaign is approved. ` +
 		`Remove the sending time. A date of the offer, such as "valid until Friday", can stay.`
+	peopleMessage = "The number of people cannot be limited. Everyone who matches the audience and agreed to a channel gets the campaign. " +
+		"Remove this part, or describe a smaller audience, for example with a city or a period."
 )
 
 // The expressions see the text without capitals and accents.
@@ -154,8 +157,41 @@ var (
 	atTheStart = regexp.MustCompile(`^(?:` + dayTR + `(?: ` + partTR + `)?|(?:` + vagueTR + ` )?` + clockTR + `)`)
 )
 
+// A number of people to send to. Only words that cannot stand between a number
+// and something else, as in "at most 2 orders", may stand before the people.
+const (
+	numberEN = `(?:\d+(?:[.,]\d+)*(?: ?k|(?: hundred| thousand))?|(?:an? |one |two |three |five |ten )?(?:hundred|thousand)|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty)`
+	someEN   = `(?: (?:random|randomly|chosen|selected|lucky|different|of|the|our|my|your|new|old|loyal|active|best|top|other|more))*`
+	countEN  = numberEN + someEN + ` (?:people|persons?|customers?|users?|members?|shoppers?|buyers?|clients?|recipients?|subscribers?)\b`
+	numberTR = `(?:\d+(?:[.,]\d+)*(?: ?bin)?|(?:(?:iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|bin) ?)+)`
+	someTR   = `(?: ?(?:tane|adet|rastgele|sansli|farkli|yeni|eski|sadik|aktif|en iyi|istanbullu|(?:istanbul|ankara|izmir|bursa|antalya|adana|konya)(?:l[iu]|'?[dt][ae]ki)))*`
+	countTR  = numberTR + someTR + ` ?(?:kisi|musteri|kullanici|uye|abone|insan|alici)(?:m[iu]z)?`
+)
+
+var peopleLimits = []phrase{
+	{expr: regexp.MustCompile(`\b(?:(?:at|the) most|(?:no|not) more than|up to|max(?:imum)?(?: of)?|only|just|first|exactly|fewer than|less than|under|top|random) ` + countEN)},
+	{expr: regexp.MustCompile(`\b(?:not|never|n't) [^.,;!?\n]*?\bmore than ` + countEN)},
+	{expr: regexp.MustCompile(`\b(?:to|for) (?:(?:the|at least|about|around|more than|over|any|some) )*` + countEN),
+		// "We sold to 100 people" and "close to 100 people" tell a fact.
+		before: regexp.MustCompile(`\b(?:(?:sold|sent|delivered|shipped|given|gave) (?:[^\s.,;!?]+ ){0,3}|close |next )$`)},
+	{expr: regexp.MustCompile(`\b(?:text|e-?mail|message|target|remind|invite|notify|pick|choose|select|tell|reach|contact) (?:(?:the|any|some|about|around) )*` + countEN)},
+	{expr: regexp.MustCompile(`\b` + countEN + ` (?:max(?:imum)?|at most|only|or (?:less|fewer)|is enough|are enough)\b`)},
+	{expr: regexp.MustCompile(`\b(?:limit|cap|restrict)(?:ed|ing)? (?:[a-z]+ ){0,3}(?:audience|recipients|people|customers|users|members)(?: [a-z]+)? (?:to|at) ` + numberEN + `\b`)},
+	{expr: regexp.MustCompile(`\b(?:limit|cap|restrict)(?:ed|ing)? [^.,;!?\n]*?(?:to|at) ` + countEN)},
+
+	{expr: regexp.MustCompile(`\b(?:en fazla|en cok|maksimum|maks|max|azami|ilk|sadece|yalnizca|yalniz|rastgele|tam|toplam(?:da)?) (?:bir (?:kisi|musteri|kullanici|uye)|` + countTR + `)[a-z]*`),
+		unless: regexp.MustCompile(`^'`)},
+	// "100 kişiye gönder", "100 kişiyi geçmesin", but not "100 kişiye ulaştık".
+	{expr: regexp.MustCompile(`\b` + countTR + `(?:y?[ea])\b(?: (?:kadar|gonder|yolla|ilet)[a-z]*)?`),
+		unless: regexp.MustCompile(`^(?: [^\s.,;!?]+){0,3} [a-z]+[dt][iu]k\b`),
+		// "500 TL altı müşteriye" has no number of people.
+		before: regexp.MustCompile(`#(?:'?[a-z]+)? $`)},
+	{expr: regexp.MustCompile(`\b` + countTR + `(?:y?[iu] (?:gec|as)m[a-z]+|y?l[ae] (?:sinir|kisit)[a-z]*|d[ae]n (?:fazla|cok)(?:s[iu]n[ae])? [a-z]*(?:m[ae]|m[ae]y[iu]n|m[ae]s[iu]n)\b|l[iu]k (?:bir )?(?:grup|grub|liste|kitle|segment|sinir|limit|kota)[a-z]*| (?:sinir|limit|kota)[a-z]*| (?:sec|yeter|olsun|hedefle)[a-z]*)`)},
+	{expr: regexp.MustCompile(`\b(?:(?:kisi|musteri|kullanici|alici|uye) (?:say[iu]s[iu]|limit|sinir)|kitle|alicilar)[a-z]* (?:[a-z]+ ){0,2}` + numberTR + `[^.,;!?\n]*?\b(?:sinir|kisit|olsun|gecm|asm)[a-z]*`)},
+}
+
 // requests holds quotes of the wishes that the system cannot fulfil.
-type requests struct{ channels, times []string }
+type requests struct{ channels, times, people []string }
 
 // findRequests looks for the clear ones in a masked brief or follow-up. The
 // quotes still have tokens.
@@ -213,11 +249,15 @@ func findRequests(text string, brief bool) requests {
 			sendingTimes = append(sendingTimes, at)
 		}
 	}
-	return requests{quote(channels), quote(sendingTimes)}
+	var numbers [][]int
+	for _, p := range peopleLimits {
+		numbers = append(numbers, p.find(folded)...)
+	}
+	return requests{quote(channels), quote(sendingTimes), quote(numbers)}
 }
 
 // readRequests puts together what is found here and what the model reports.
-func readRequests(text masking.Masked, brief bool, channels, times []string) (requests, error) {
+func readRequests(text masking.Masked, brief bool, channels, times, people []string) (requests, error) {
 	found := findRequests(text.Text, brief)
 	channels, err := quotes(channels, text.Tokens)
 	if err != nil {
@@ -226,17 +266,20 @@ func readRequests(text masking.Masked, brief bool, channels, times []string) (re
 	if times, err = quotes(times, text.Tokens); err != nil {
 		return requests{}, err
 	}
-	for _, list := range [][]string{found.channels, found.times} {
+	if people, err = quotes(people, text.Tokens); err != nil {
+		return requests{}, err
+	}
+	for _, list := range [][]string{found.channels, found.times, found.people} {
 		for i := range list {
 			list[i] = masking.Fill(list[i], text.Tokens)
 		}
 	}
-	found.add(channels, times)
+	found.add(channels, times, people)
 	return found, nil
 }
 
 // add takes over what the model reports, unless it is known already.
-func (r *requests) add(channels, times []string) {
+func (r *requests) add(channels, times, people []string) {
 	merge := func(known *[]string, more []string) {
 		for _, quote := range more {
 			if !covered(quote, *known) && !slices.ContainsFunc(*known, func(k string) bool { return covered(k, []string{quote}) }) {
@@ -246,6 +289,7 @@ func (r *requests) add(channels, times []string) {
 	}
 	merge(&r.channels, channels)
 	merge(&r.times, times)
+	merge(&r.people, people)
 }
 
 // covered reports whether a quote is a part of one of the others.
@@ -255,13 +299,19 @@ func covered(quote string, others []string) bool {
 
 // problem returns nil if there is nothing that the system cannot do.
 func (r requests) problem() *Problem {
-	switch {
-	case len(r.channels) > 0 && len(r.times) > 0:
-		return &Problem{Kind: UnsupportedRequest, Message: channelsMessage + " " + timeMessage, Conditions: slices.Concat(r.channels, r.times)}
-	case len(r.channels) > 0:
-		return &Problem{Kind: UnsupportedRequest, Message: channelsMessage, Conditions: r.channels}
-	case len(r.times) > 0:
-		return &Problem{Kind: UnsupportedRequest, Message: timeMessage, Conditions: r.times}
+	var messages []string
+	for _, wish := range []struct {
+		quotes  []string
+		message string
+	}{{r.channels, channelsMessage}, {r.times, timeMessage}, {r.people, peopleMessage}} {
+		if len(wish.quotes) > 0 {
+			messages = append(messages, wish.message)
+		}
 	}
-	return nil
+	if messages == nil {
+		return nil
+	}
+	return &Problem{Kind: UnsupportedRequest, Message: strings.Join(messages, " "), Conditions: r.all()}
 }
+
+func (r requests) all() []string { return slices.Concat(r.channels, r.times, r.people) }
