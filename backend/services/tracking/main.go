@@ -9,6 +9,7 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/localonly"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
@@ -50,13 +51,18 @@ func run(ctx context.Context) error {
 	defer broker.Close()
 	broker.Go("status consumer", stats.Consumer(db))
 
+	ready := map[string]health.Check{"postgres": db.Ping, "rabbitmq": broker.Ping}
+	return service.Serve(ctx, routes(db, ready, ctx))
+}
+
+func routes(db *pgxpool.Pool, ready map[string]health.Check, stopping context.Context) http.Handler {
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
-	health.RegisterReady(mux, map[string]health.Check{
-		"postgres": db.Ping,
-		"rabbitmq": broker.Ping,
-	})
+	health.RegisterReady(mux, ready)
 	metrics.Register(mux, stats.Metric(db))
-	stats.Register(mux, db, ctx)
-	return service.Serve(ctx, mux)
+	// Only the API is for browsers. Containers reach the rest by service name.
+	api := http.NewServeMux()
+	stats.Register(api, db, stopping)
+	mux.Handle("/api/", localonly.Handler(api))
+	return mux
 }

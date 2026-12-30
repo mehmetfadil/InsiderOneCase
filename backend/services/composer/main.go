@@ -17,6 +17,7 @@ import (
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/localonly"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
@@ -116,18 +117,23 @@ func run(ctx context.Context) error {
 	background.Go(func() { hub.Run(ctx, db) })
 	background.Go(func() { campaign.NewWorker(db, client, campaign.DefaultTiming).Run(ctx) })
 
-	mux := http.NewServeMux()
-	health.RegisterLive(mux)
-	health.RegisterReady(mux, map[string]health.Check{
-		"postgres": db.Ping,
-		"rabbitmq": broker.Ping,
-	})
-	metrics.Register(mux, outbox.Backlog(db))
-	audience.Register(mux, db)
-	campaign.Register(mux, db, hub, mockAI)
-	if err := service.Serve(ctx, mux); err != nil {
+	ready := map[string]health.Check{"postgres": db.Ping, "rabbitmq": broker.Ping}
+	if err := service.Serve(ctx, routes(db, ready, hub, mockAI)); err != nil {
 		return err
 	}
 	background.Wait() // gives unfinished drafts back
 	return nil
+}
+
+func routes(db *pgxpool.Pool, ready map[string]health.Check, hub *campaign.Hub, mockAI bool) http.Handler {
+	mux := http.NewServeMux()
+	health.RegisterLive(mux)
+	health.RegisterReady(mux, ready)
+	metrics.Register(mux, outbox.Backlog(db))
+	// Only the API is for browsers. Containers reach the rest by service name.
+	api := http.NewServeMux()
+	audience.Register(api, db)
+	campaign.Register(api, db, hub, mockAI)
+	mux.Handle("/api/", localonly.Handler(api))
+	return mux
 }
