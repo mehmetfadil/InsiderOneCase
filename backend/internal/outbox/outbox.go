@@ -46,7 +46,8 @@ func AddAll[T any](ctx context.Context, tx pgx.Tx, routingKey string, all iter.S
 }
 
 // Publisher publishes the saved events with routingKey to exchange at least
-// once. Several can run in parallel, so the order of events is not guaranteed.
+// once and deletes those that the broker confirmed. Several can run in parallel,
+// so the order of events is not guaranteed.
 // Every routing key needs its own publisher, so events of one kind never wait
 // for those of another.
 func Publisher(db *pgxpool.Pool, exchange, routingKey string) rabbitmq.Worker {
@@ -81,7 +82,7 @@ func Publisher(db *pgxpool.Pool, exchange, routingKey string) rabbitmq.Worker {
 // Backlog counts the saved events that are not published yet.
 func Backlog(db *pgxpool.Pool) metrics.Metric {
 	return metrics.NewQuery(db, "outbox_backlog", "Saved events that are not published yet, the same number in every replica.",
-		`SELECT count(*) FROM outbox WHERE published_at IS NULL`)
+		`SELECT count(*) FROM outbox`)
 }
 
 type savedEvent struct {
@@ -89,8 +90,9 @@ type savedEvent struct {
 	Payload []byte
 }
 
-// publishBatch marks the events that the broker confirmed. The row locks stay
+// publishBatch deletes the events that the broker confirmed. The row locks stay
 // until then, so another instance does not publish the same events meanwhile.
+// After a crash before the commit they are still there and are published again.
 func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, exchange, routingKey string, returned <-chan amqp.Return) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
 	defer cancel()
@@ -99,7 +101,7 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, excha
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, `
 			SELECT id, payload FROM outbox
-			WHERE published_at IS NULL AND routing_key = $1
+			WHERE routing_key = $1
 			ORDER BY id LIMIT $2
 			FOR UPDATE SKIP LOCKED`, routingKey, batchSize)
 		batch, err := pgx.CollectRows(rows, pgx.RowToStructByPos[savedEvent])
@@ -111,7 +113,7 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, excha
 			return err
 		}
 		total, published = len(batch), len(ids)
-		_, err = tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = ANY($1)`, ids)
+		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE id = ANY($1)`, ids)
 		return err
 	})
 	if err == nil && published < total {

@@ -47,7 +47,7 @@ func TestStoreUser(t *testing.T) {
 		`SELECT sum(amount_minor) FROM purchases`:                                                    12050,
 		`SELECT count(*) FROM consents WHERE version = 1 AND granted = (channel = 'sms')`:            2,
 		`SELECT count(*) FROM outbox o JOIN consents c ON o.payload = to_jsonb(c)`:                   2,
-		`SELECT count(*) FROM outbox WHERE routing_key = 'consent.changed' AND published_at IS NULL`: 2,
+		`SELECT count(*) FROM outbox WHERE routing_key = 'consent.changed'`: 2,
 	} {
 		if got := testenv.Count(t, db, sql); got != want {
 			t.Errorf("%s = %d, want %d", sql, got, want)

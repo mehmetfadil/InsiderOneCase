@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	key         = "test.event"
-	unpublished = `SELECT count(*) FROM outbox WHERE published_at IS NULL`
+	key   = "test.event"
+	saved = `SELECT count(*) FROM outbox`
 )
 
 func save(t *testing.T, db *pgxpool.Pool, routingKey string, n int) {
@@ -90,26 +90,36 @@ func TestEventSavedBeforeACrashIsPublishedLater(t *testing.T) {
 	if message := receive(t, messages); message.DeliveryMode != amqp.Persistent {
 		t.Error("the message is not persistent")
 	}
-	testenv.Eventually(t, "event marked as published", func() bool { return testenv.Count(t, db, unpublished) == 0 })
+	testenv.Eventually(t, "event deleted", func() bool { return testenv.Count(t, db, saved) == 0 })
 }
 
-// The state after a crash between publish and mark: the event reached the
-// broker, but the database still says that it did not.
-func TestCrashBeforeMarkingOnlyRepeatsTheEvent(t *testing.T) {
+// A failure between the confirmation and the end of the transaction must keep the
+// event, like a crash there. It may only be published again.
+func TestFailureAfterTheConfirmationOnlyRepeatsTheEvent(t *testing.T) {
 	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
 	messages := subscribe(t, rabbitMQURL, key)
-	startPublisher(t, db, rabbitMQURL)
-	save(t, db, key, 1)
-	first := receive(t, messages)
-	testenv.Eventually(t, "event marked as published", func() bool { return testenv.Count(t, db, unpublished) == 0 })
-
-	if _, err := db.Exec(context.Background(), `UPDATE outbox SET published_at = NULL`); err != nil {
-		t.Fatal(err)
+	execute := func(sql string) {
+		t.Helper()
+		if _, err := db.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// Runs at the commit, when the event is already published and deleted.
+	execute(`CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE ''crash''; END'`)
+	execute(`CREATE CONSTRAINT TRIGGER crash AFTER DELETE ON outbox DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail()`)
+	save(t, db, key, 1)
+	startPublisher(t, db, rabbitMQURL)
+	first := receive(t, messages)
 	second := receive(t, messages)
 	if string(first.Body) != string(second.Body) || first.MessageId != second.MessageId {
 		t.Errorf("repeated event differs: %s and %s", first.Body, second.Body)
 	}
+	if n := testenv.Count(t, db, saved); n != 1 {
+		t.Fatalf("%d events saved, want 1", n)
+	}
+
+	execute(`DROP TRIGGER crash ON outbox`)
+	testenv.Eventually(t, "event deleted", func() bool { return testenv.Count(t, db, saved) == 0 })
 }
 
 func TestEventWaitsUntilAQueueExists(t *testing.T) {
@@ -119,8 +129,8 @@ func TestEventWaitsUntilAQueueExists(t *testing.T) {
 	if err := publish(context.Background(), testenv.Channel(t, rabbitMQURL)); err == nil {
 		t.Fatal("the publisher did not report the event that no queue received")
 	}
-	if n := testenv.Count(t, db, unpublished); n != 1 {
-		t.Fatal("an event that no queue received was marked as published")
+	if n := testenv.Count(t, db, saved); n != 1 {
+		t.Fatal("an event that no queue received was deleted")
 	}
 
 	messages := subscribe(t, rabbitMQURL, key)
@@ -137,7 +147,7 @@ func TestEventsOfOneKindDoNotHoldUpAnother(t *testing.T) {
 	save(t, db, key, 1)
 	startPublisher(t, db, rabbitMQURL)
 	receive(t, messages)
-	testenv.Eventually(t, "only the other events are left", func() bool { return testenv.Count(t, db, unpublished) == 1000 })
+	testenv.Eventually(t, "only the other events are left", func() bool { return testenv.Count(t, db, saved) == 1000 })
 }
 
 func TestEventRejectedByAFullQueueIsPublishedLater(t *testing.T) {
@@ -159,16 +169,16 @@ func TestEventRejectedByAFullQueueIsPublishedLater(t *testing.T) {
 	save(t, db, key, 2)
 	startPublisher(t, db, rabbitMQURL)
 
-	// Both are in the same batch, so they are marked, or not, at the same time.
-	testenv.Eventually(t, "first event marked", func() bool { return testenv.Count(t, db, unpublished) <= 1 })
-	if n := testenv.Count(t, db, unpublished); n != 1 {
-		t.Fatal("an event that the broker rejected was marked as published")
+	// Both are in the same batch, so they are deleted, or not, at the same time.
+	testenv.Eventually(t, "first event deleted", func() bool { return testenv.Count(t, db, saved) <= 1 })
+	if n := testenv.Count(t, db, saved); n != 1 {
+		t.Fatal("an event that the broker rejected was deleted")
 	}
 
 	if _, err := ch.QueuePurge(queue.Name, false); err != nil {
 		t.Fatal(err)
 	}
-	testenv.Eventually(t, "rejected event published", func() bool { return testenv.Count(t, db, unpublished) == 0 })
+	testenv.Eventually(t, "rejected event published", func() bool { return testenv.Count(t, db, saved) == 0 })
 }
 
 func TestTwoPublishersDoNotRepeatEvents(t *testing.T) {
@@ -187,7 +197,7 @@ func TestTwoPublishersDoNotRepeatEvents(t *testing.T) {
 		}
 		seen[id] = true
 	}
-	testenv.Eventually(t, "events marked as published", func() bool { return testenv.Count(t, db, unpublished) == 0 })
+	testenv.Eventually(t, "events deleted", func() bool { return testenv.Count(t, db, saved) == 0 })
 	if len(messages) > 0 {
 		t.Error("more messages than events")
 	}
@@ -205,7 +215,7 @@ func TestRolledBackEventIsNotSaved(t *testing.T) {
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
-	if n := testenv.Count(t, db, `SELECT count(*) FROM outbox`); n != 0 {
+	if n := testenv.Count(t, db, saved); n != 0 {
 		t.Errorf("%d events saved, want 0", n)
 	}
 }
@@ -223,7 +233,7 @@ func TestAddAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := testenv.Count(t, db, `SELECT count(*) FROM outbox WHERE routing_key = $1 AND (payload->>'user_id')::bigint = id AND published_at IS NULL`, key); n != 3 {
+	if n := testenv.Count(t, db, `SELECT count(*) FROM outbox WHERE routing_key = $1 AND (payload->>'user_id')::bigint = id`, key); n != 3 {
 		t.Errorf("%d correct events saved, want 3", n)
 	}
 }
