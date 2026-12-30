@@ -52,7 +52,7 @@ Never fill in anything that the brief does not say.
 tokens: every token in the input exactly once, with its role:
 - "audience": you used it in a condition.
 - "offer": it belongs in the messages, such as the discount, a price, a coupon or a link.
-- "ignored": it is in an ignored part, or is an identity, card or bank account number.`
+- "ignored": it is in one of the ignored_parts, quoted there with its token, or is an identity, card or bank account number. No other value may be ignored.`
 
 const writePrompt = `You write the SMS and the email of a marketing campaign from a brief. Who gets it is already decided.
 

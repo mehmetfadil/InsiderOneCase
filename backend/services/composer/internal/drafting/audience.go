@@ -238,6 +238,12 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 		// These never belong in a message, whatever the model says.
 		if tokens[i].Kind.Identifies() {
 			tokens[i].Role = masking.RoleIgnored
+			continue
+		}
+		// The marketer sees the ignored parts, so an offer cannot disappear unnoticed.
+		inIgnoredPart := func(part string) bool { return strings.Contains(part, tokens[i].Placeholder()) }
+		if tokens[i].Role == masking.RoleIgnored && !slices.ContainsFunc(answer.IgnoredParts, inIgnoredPart) {
+			return llm.InvalidAnswer("The answer ignored a value of the brief without saying so.")
 		}
 	}
 	return nil
