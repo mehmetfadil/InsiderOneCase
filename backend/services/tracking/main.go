@@ -9,12 +9,24 @@ import (
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/metrics"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/tracking/internal/stats"
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/tracking/migrations"
 )
 
 func main() {
-	service.Main("tracking", service.Commands{"": run})
+	service.Main("tracking", service.Commands{"": run, "migrate": migrateDatabase})
+}
+
+func migrateDatabase(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	return migrate.Up(ctx, cfg.DatabaseURL, migrations.FS)
 }
 
 func run(ctx context.Context) error {
@@ -36,6 +48,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
+	broker.Go("status consumer", stats.Consumer(db))
 
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)
@@ -43,5 +56,7 @@ func run(ctx context.Context) error {
 		"postgres": db.Ping,
 		"rabbitmq": broker.Ping,
 	})
+	metrics.Register(mux, stats.Metric(db))
+	stats.Register(mux, db, ctx)
 	return service.Serve(ctx, mux)
 }
