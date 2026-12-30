@@ -179,7 +179,7 @@ docker compose exec --index 1 delivery /delivery healthcheck /metrics
 | --- | --- | --- |
 | tracking | `tracking_messages{channel,status,reason}` | sent, failed and skipped messages of all campaigns |
 | delivery | `delivery_requests_total{channel,outcome}` | attempts of this replica: `accepted`, `rejected`, `rate_limited` (429), `temporary_error` or `unknown` |
-| delivery | `delivery_retries_total{channel}` | attempts of this replica that were retries; a repeat after a 429 is not a retry |
+| delivery | `delivery_retries_total{channel}` | attempts of this replica for messages that had failed attempts before; a 429 is not a failed attempt |
 | delivery | `delivery_send_rate{channel}` | attempts of this replica per second, over the last 10 s |
 | delivery | `delivery_backlog{channel}` | messages without a final status, in all replicas together |
 | composer, delivery | `outbox_backlog` | events that are not published yet, in all replicas together |
