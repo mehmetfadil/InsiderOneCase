@@ -170,7 +170,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID and card numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
 - **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts.
 - **Checks.** An answer is rejected if, for example, it leaves out a discount, attaches a suffix to a value, invents a number or link, is too long, or does not say clearly who gets the campaign.
-- **Problems.** Some briefs stop at once, without a retry: no audience, an unsupported condition, an amount in another currency (found before Claude is called), or no campaign at all.
+- **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without a period (the marketer is told to add one), an unsupported condition, an amount in another currency (found before Claude is called), or no campaign at all.
 - **Retries.** An invalid answer or an API that cannot be reached gets up to 5 retries, after 1 s, 10 s, 1 min, 5 min and 10 min, or later if the API asks for it. The audience and the texts each have their own 5 retries. A refusal or a rejected request, such as a wrong key, is shown at once.
 - **Workers.** Every `composer` replica works on up to 4 drafts at a time. The state is in PostgreSQL. A lease of 30 s, renewed while the call runs, gives each draft to one worker, and an answer is saved only by the worker that holds the lease. If a worker crashes, another one starts again when the lease ends, and that counts as a failed attempt.
 - **Live updates.** Changes reach the event streams of all replicas through PostgreSQL `LISTEN`/`NOTIFY`.
@@ -252,7 +252,8 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
 - Some prompt injection may get into a draft. Claude has no access to the database or to sending.
 - Briefs, messages and masked values are stored unencrypted.
-- A cart or purchase condition without a period is reported as unsupported, and so is a number of purchases or a total within a period.
+- The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. A month counts as 30 days and a year as 365.
+- A number of purchases or a total within a period is not supported, and neither is a number without a comparison, such as "customers with 3 purchases".
 - An audience is counted when the draft is written, and its length checks are done when the draft is written or edited. Both can be out of date later.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.

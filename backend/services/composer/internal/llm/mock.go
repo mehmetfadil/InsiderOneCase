@@ -165,7 +165,8 @@ var (
 		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
 		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
 		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
-	mockPeriod = regexp.MustCompile(`\b(\d+|one|a|bir|last|past|son|gecen)\s+(gun|day|hafta|week|ay|month)`)
+	// Only a period that reaches until now, not "valid for 3 days".
+	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(?:(\d+|one|bir)\s+)?(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
 	mockCart   = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
 	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
 		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
@@ -197,6 +198,7 @@ func city(name string) struct {
 type mockCondition struct {
 	Type       string   `json:"type"`
 	Cities     []string `json:"cities,omitempty"`
+	Period     string   `json:"period,omitempty"`
 	Days       int      `json:"days,omitempty"`
 	Comparison string   `json:"comparison,omitempty"`
 	Count      *int     `json:"count,omitempty"`
@@ -214,6 +216,7 @@ type mockSegmentAnswer struct {
 	Audience     string          `json:"audience"`
 	Conditions   []mockCondition `json:"conditions"`
 	Unsupported  []string        `json:"unsupported_conditions"`
+	NoPeriod     []string        `json:"conditions_without_period"`
 	Tokens       []mockRole      `json:"tokens"`
 }
 
@@ -234,7 +237,7 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(in.Brief)
 	answer := mockSegmentAnswer{
 		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
-		Conditions: []mockCondition{}, Unsupported: []string{}, Tokens: []mockRole{},
+		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, Tokens: []mockRole{},
 	}
 	runes, folded := []rune(campaign), string(fold(campaign))
 	if !mockCampaign.MatchString(folded) {
@@ -257,25 +260,31 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		answer.Conditions = append(answer.Conditions, mockCondition{Type: "city", Cities: cities})
 	}
 
-	days := mockDays(folded)
+	period, days := "", 0
+	if at := mockPeriod.FindStringIndex(folded); at != nil {
+		period, days = string(runes[at[0]:at[1]]), mockDays(folded)
+	}
+	periodUsed := false
 	recent := func(kind string, at []int) {
 		if at == nil {
 			return
 		}
 		if days == 0 {
-			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]])+" (no period)")
+			answer.NoPeriod = append(answer.NoPeriod, string(runes[at[0]:at[1]]))
 			return
 		}
-		answer.Conditions = append(answer.Conditions, mockCondition{Type: kind, Days: days})
+		periodUsed = true
+		answer.Conditions = append(answer.Conditions, mockCondition{Type: kind, Period: period, Days: days})
 	}
 	if len(answer.Unsupported) == 0 {
 		recent("added_to_cart", mockCart.FindStringIndex(folded))
 	}
 	count := mockCount.FindStringSubmatch(folded)
 	spend := mockSpend.FindStringSubmatch(folded)
-	// Without a comparison the brief does not say what the number means.
+	// Without a comparison the brief does not say what the number means, and a
+	// count or total within a period is not supported.
 	compare := func(condition mockCondition, expr *regexp.Regexp) {
-		if condition.Comparison == "" {
+		if condition.Comparison == "" || (days != 0 && !periodUsed) {
 			at := expr.FindStringIndex(folded)
 			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]]))
 			return
@@ -322,9 +331,6 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 
 func mockDays(folded string) int {
 	period := mockPeriod.FindStringSubmatch(folded)
-	if period == nil {
-		return 0
-	}
 	n, err := strconv.Atoi(period[1])
 	if err != nil {
 		n = 1
@@ -334,6 +340,8 @@ func mockDays(folded string) int {
 		n *= 7
 	case "ay", "month":
 		n *= 30
+	case "yil", "year":
+		n *= 365
 	}
 	return n
 }

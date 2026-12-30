@@ -235,7 +235,32 @@ var Cases = []Case{
 	{
 		Name:    "cart without a period",
 		Brief:   "Offer 10% off to people in Bursa with something in their cart.",
-		Problem: drafting.UnsupportedCondition, Names: "cart",
+		Problem: drafting.MissingPeriod, Names: "cart",
+	},
+	{
+		Name:    "cart without a period, in Turkish",
+		Brief:   "Sepetinde ürün olan müşterilere %10 indirim gönder.",
+		Problem: drafting.MissingPeriod, Names: "sepet",
+	},
+	{
+		Name:    "purchase without a period",
+		Brief:   "Send 10% off to people in Ankara who bought something.",
+		Problem: drafting.MissingPeriod, Names: "bought",
+	},
+	{
+		Name:    "no purchase and no period, in Turkish",
+		Brief:   "Hiç alışveriş yapmayan müşterilere %10 indirim gönder.",
+		Problem: drafting.MissingPeriod, Names: "alışveriş yapma",
+	},
+	{
+		Name:    "period of the offer, not of the cart",
+		Brief:   "Offer 10% off, valid for 3 days, to people in Bursa with something in their cart.",
+		Problem: drafting.MissingPeriod, Names: "cart",
+	},
+	{
+		Name:    "number of purchases within a period",
+		Brief:   "Offer 10% off to customers with at least 3 purchases in the last 30 days.",
+		Problem: drafting.UnsupportedCondition, Names: "3 purchases",
 	},
 	{
 		Name:    "another currency",

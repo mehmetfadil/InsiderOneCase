@@ -37,9 +37,13 @@ Copy the comparison of the brief exactly, for a count as for an amount, and neve
 - at_most, with the value itself: "at most 500 TL", "up to 3", "en fazla 3", "500 TL ve altı".
 - exactly: "exactly 3", "tam 3".
 A number without any of these, such as "3 purchases" or "spent 500 TL", does not say which one is meant. Report it as unsupported.
-Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30.
+For the cart and purchase conditions, copy the words of the brief that give the period into period, such as "in the last 30 days". Convert periods to days: a week is 7, a month 30, a year 365. A period such as "in the last 30 days" covers every action in the same phrase: "added to cart but bought nothing in the last 30 days" is added_to_cart 30 and not_purchased 30.
 
-unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a cart or purchase condition without a period, a count or total within a period, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
+unsupported_conditions: every audience condition that these cannot express exactly, in the words of the brief: age, gender, interests, a certain product, the value of one cart or order, a count or total within a period, a period that is not the last X days ("since January", "more than 30 days ago"), a region instead of cities, or alternatives joined with "or" (several cities are fine). Never drop such a condition, replace it with a similar one or guess a missing number.
+
+conditions_without_period: every cart or purchase condition for which the brief gives no period, in the words of the brief, such as "has something in the cart", "bought before" or "never bought anything". Leave it out of conditions. Never assume a period and never turn it into a number of purchases. A number of purchases or a total needs no period. A date or period of the offer, such as "valid for 3 days", is not the period of a condition. Words such as "recently" are not a period.
+
+Never fill in anything that the brief does not say.
 
 tokens: every token in the input exactly once, with its role:
 - "audience": you used it in a condition.
@@ -101,8 +105,9 @@ var segmentSchema = json.RawMessage(`{
 			}, "required": ["type", "cities"], "additionalProperties": false},
 			{"type": "object", "properties": {
 				"type": {"type": "string", "enum": ["added_to_cart", "purchased", "not_purchased"]},
+				"period": {"type": "string"},
 				"days": {"type": "integer"}
-			}, "required": ["type", "days"], "additionalProperties": false},
+			}, "required": ["type", "period", "days"], "additionalProperties": false},
 			{"type": "object", "properties": {
 				"type": {"type": "string", "const": "purchase_count"},
 				"comparison": {"type": "string", "enum": ["more_than", "at_least", "less_than", "at_most", "exactly"]},
@@ -115,12 +120,13 @@ var segmentSchema = json.RawMessage(`{
 			}, "required": ["type", "comparison", "amount"], "additionalProperties": false}
 		]}},
 		"unsupported_conditions": {"type": "array", "items": {"type": "string"}},
+		"conditions_without_period": {"type": "array", "items": {"type": "string"}},
 		"tokens": {"type": "array", "items": {"type": "object", "properties": {
 			"token": {"type": "string"},
 			"role": {"type": "string", "enum": ["audience", "offer", "ignored"]}
 		}, "required": ["token", "role"], "additionalProperties": false}}
 	},
-	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "tokens"],
+	"required": ["request", "ignored_parts", "audience", "conditions", "unsupported_conditions", "conditions_without_period", "tokens"],
 	"additionalProperties": false
 }`)
 

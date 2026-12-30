@@ -52,20 +52,25 @@ func outcome(t *testing.T, err error) string {
 
 // segmentJSON builds an answer from its parts, in the order of the schema.
 func segmentJSON(audience, conditions, unsupported, tokens string) string {
+	return segmentJSONWithoutPeriod(audience, conditions, unsupported, "", tokens)
+}
+
+func segmentJSONWithoutPeriod(audience, conditions, unsupported, withoutPeriod, tokens string) string {
 	return `{"request":"campaign","ignored_parts":[],"audience":"` + audience + `","conditions":[` + conditions +
-		`],"unsupported_conditions":[` + unsupported + `],"tokens":[` + tokens + `]}`
+		`],"unsupported_conditions":[` + unsupported + `],"conditions_without_period":[` + withoutPeriod + `],"tokens":[` + tokens + `]}`
 }
 
 const ankara = `{"type":"city","cities":["Ankara"]}`
 
 func TestReadAudience(t *testing.T) {
 	const (
-		plain = "Remind people in Ankara."
-		offer = "Send people in Ankara 20% off."
-		spent = "Send people who spent over 500 TL 20% off."
-		role  = `{"token":"{{discount_1}}","role":"offer"}`
-		spend = `{"type":"total_spend","comparison":"at_least","amount":"{{amount_1}}"}`
-		both  = `{"token":"{{amount_1}}","role":"audience"},` + role
+		plain  = "Remind people in Ankara."
+		recent = "Thank people who bought something in the last week."
+		offer  = "Send people in Ankara 20% off."
+		spent  = "Send people who spent over 500 TL 20% off."
+		role   = `{"token":"{{discount_1}}","role":"offer"}`
+		spend  = `{"type":"total_spend","comparison":"at_least","amount":"{{amount_1}}"}`
+		both   = `{"token":"{{amount_1}}","role":"audience"},` + role
 	)
 	for _, test := range []struct{ name, brief, answer, want string }{
 		{"conditions", offer, segmentJSON("conditions", ankara, "", role), "ok"},
@@ -79,7 +84,14 @@ func TestReadAudience(t *testing.T) {
 		{"text after the JSON", plain, segmentJSON("everyone", "", "", "") + " Done.", "invalid"},
 		{"unknown field", plain, `{"sql":"SELECT 1",` + segmentJSON("everyone", "", "", "")[1:], "invalid"},
 		{"unknown condition", plain, segmentJSON("conditions", `{"type":"age"}`, "", ""), "invalid"},
-		{"days of 0", plain, segmentJSON("conditions", `{"type":"purchased","days":0}`, "", ""), "invalid"},
+		{"period from the brief", recent, segmentJSON("conditions", `{"type":"purchased","period":"In the last  week","days":7}`, "", ""), "ok"},
+		{"days of 0", recent, segmentJSON("conditions", `{"type":"purchased","period":"in the last week","days":0}`, "", ""), "invalid"},
+		{"assumed period", plain, segmentJSON("conditions", `{"type":"added_to_cart","period":"in the last 30 days","days":30}`, "", ""), "invalid"},
+		{"period without its words", plain, segmentJSON("conditions", `{"type":"not_purchased","period":" ","days":30}`, "", ""), "invalid"},
+		{"no period", plain, segmentJSONWithoutPeriod("conditions", ankara, "", `"has a cart"`, ""), MissingPeriod},
+		{"no period and nothing else", plain, segmentJSONWithoutPeriod("missing", "", "", `"has a cart"`, ""), MissingPeriod},
+		{"no report about unsupported conditions", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"unsupported_conditions":[],`, "", 1), "invalid"},
+		{"no report about periods", plain, strings.Replace(segmentJSON("conditions", ankara, "", ""), `"conditions_without_period":[]`, `"conditions_without_period":null`, 1), "invalid"},
 		{"token without a role", offer, segmentJSON("conditions", ankara, "", ""), "invalid"},
 		{"unknown token", plain, segmentJSON("conditions", ankara, "", `{"token":"{{discount_7}}","role":"offer"}`), "invalid"},
 		{"token twice", offer, segmentJSON("conditions", ankara, "", role+","+role), "invalid"},
@@ -125,6 +137,26 @@ func TestUnsupportedConditionIsNamedWithItsValue(t *testing.T) {
 	var problem *Problem
 	if !errors.As(err, &problem) || len(problem.Conditions) != 1 || problem.Conditions[0] != "last cart was above 500 TL" || problem.CanRetry {
 		t.Errorf("got %+v", problem)
+	}
+}
+
+func TestMissingPeriodSaysWhatToAdd(t *testing.T) {
+	read := func(unsupported string) *Problem {
+		t.Helper()
+		answer := segmentJSONWithoutPeriod("conditions", ankara, unsupported, `"has something in the cart"`, "")
+		_, err := ReadAudience(context.Background(), &scripted{answer: answer}, masking.Mask("People in Ankara who like shoes. has something in the cart"))
+		var problem *Problem
+		if !errors.As(err, &problem) || len(problem.Conditions) != 1 || problem.CanRetry {
+			t.Fatalf("got %+v, %v", problem, err)
+		}
+		return problem
+	}
+	if p := read(""); p.Kind != MissingPeriod || p.Conditions[0] != "has something in the cart" || !strings.Contains(p.Message, `"in the last 30 days"`) {
+		t.Errorf("got %+v", p)
+	}
+	// One kind fits, but neither problem may stay hidden.
+	if p := read(`"like shoes"`); p.Kind != UnsupportedCondition || p.Conditions[0] != "like shoes" || !strings.Contains(p.Message, "has something in the cart") {
+		t.Errorf("got %+v", p)
 	}
 }
 

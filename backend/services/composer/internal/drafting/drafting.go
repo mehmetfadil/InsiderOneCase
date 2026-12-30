@@ -28,7 +28,7 @@ type Texts struct {
 type Problem struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
-	// The parts of the audience that are not supported, by name.
+	// The parts of the audience that the problem is about, in the words of the brief.
 	Conditions []string `json:"conditions"`
 	CanRetry   bool     `json:"can_retry"`
 }
@@ -37,6 +37,7 @@ type Problem struct {
 const (
 	UnsupportedBrief     = "unsupported_brief"
 	UnsupportedCondition = "unsupported_condition"
+	MissingPeriod        = "missing_period"
 	MissingAudience      = "missing_audience"
 	RefusedByModel       = "refused"
 	NoValidAnswer        = "invalid_answer"

@@ -27,12 +27,14 @@ type segmentAnswer struct {
 		Type       string   `json:"type"`
 		Cities     []string `json:"cities"`
 		Days       int      `json:"days"`
+		Period     string   `json:"period"`
 		Comparison string   `json:"comparison"`
 		Count      *int64   `json:"count"`
 		Amount     string   `json:"amount"`
 	} `json:"conditions"`
-	UnsupportedConditions []string `json:"unsupported_conditions"`
-	Tokens                []struct {
+	UnsupportedConditions   []string `json:"unsupported_conditions"`
+	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
+	Tokens                  []struct {
 		Token string       `json:"token"`
 		Role  masking.Role `json:"role"`
 	} `json:"tokens"`
@@ -67,6 +69,10 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
+	// A report that is missing must not look like one that is empty.
+	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil {
+		return result, llm.InvalidAnswer("The answer did not have the required form.")
+	}
 	var err error
 	if result.IgnoredParts, err = quotes(answer.IgnoredParts, brief.Tokens); err != nil {
 		return result, err
@@ -85,8 +91,23 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
-	if len(unsupported) > 0 {
-		return result, unsupportedConditions(unsupported)
+	withoutPeriod, err := quotes(answer.ConditionsWithoutPeriod, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	switch {
+	case len(unsupported) > 0:
+		problem := unsupportedConditions(unsupported)
+		if len(withoutPeriod) > 0 {
+			problem.Message += " A period is also missing for: " + strings.Join(withoutPeriod, "; ") + "."
+		}
+		return result, problem
+	case len(withoutPeriod) > 0:
+		return result, &Problem{
+			Kind:       MissingPeriod,
+			Message:    `The brief does not say for which period. Add one to it, for example "in the last 30 days".`,
+			Conditions: withoutPeriod,
+		}
 	}
 
 	// The model has to say what no conditions means. It never means everyone by itself.
@@ -106,7 +127,13 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	used := map[string]bool{}
 	for _, c := range answer.Conditions {
 		condition := audience.Condition{Type: c.Type, Cities: c.Cities, Days: c.Days, Comparison: c.Comparison, Count: c.Count}
-		if c.Type == audience.TotalSpend {
+		switch c.Type {
+		case audience.AddedToCart, audience.Purchased, audience.NotPurchased:
+			// The model has to show where the brief says it, so that it cannot assume a period.
+			if !isQuoteOf(c.Period, brief.Text) {
+				return result, llm.InvalidAnswer("The answer used a period that is not in the brief.")
+			}
+		case audience.TotalSpend:
 			amount := c.Amount
 			if token := findToken(result.Tokens, c.Amount); token != nil {
 				if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
@@ -168,6 +195,12 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 		}
 	}
 	return nil
+}
+
+// isQuoteOf ignores case and spacing.
+func isQuoteOf(quote, text string) bool {
+	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	return normal(quote) != "" && strings.Contains(normal(text), normal(quote))
 }
 
 // isNumberIn reports whether a value is only a number, and one of the text.
