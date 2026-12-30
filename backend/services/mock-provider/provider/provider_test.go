@@ -84,6 +84,72 @@ func TestParallelRequestsWithOneKeyAreAcceptedOnce(t *testing.T) {
 	}
 }
 
+func TestWaitingKeysAreSavedTogether(t *testing.T) {
+	const keys = 50
+	path := filepath.Join(t.TempDir(), "keys")
+	store, _ := start(t, path, Faults{})
+	store.saving.Lock() // as if a write was running
+	var accepted, answered atomic.Int32
+	var wg sync.WaitGroup
+	for i := range 2 * keys { // every key twice
+		wg.Go(func() {
+			isNew, err := store.Accept(strconv.Itoa(i % keys))
+			answered.Add(1)
+			if err != nil {
+				t.Error(err)
+			}
+			if isNew {
+				accepted.Add(1)
+			}
+		})
+	}
+	waiting := func() int {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return len(store.next.keys)
+	}
+	for deadline := time.Now().Add(10 * time.Second); waiting() < keys && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if n := waiting(); n != keys {
+		t.Errorf("%d keys wait for the next write, want %d", n, keys)
+	}
+	if n := answered.Load(); n != 0 || len(store.Accepted()) != 0 {
+		t.Errorf("%d answers before the keys were on disk", n)
+	}
+	store.saving.Unlock()
+	wg.Wait()
+
+	if n := accepted.Load(); n != keys {
+		t.Errorf("%d keys accepted %d times", keys, n)
+	}
+	reopened, _ := start(t, path, Faults{})
+	if n := len(reopened.Accepted()); n != keys {
+		t.Errorf("%d keys on disk, want %d", n, keys)
+	}
+}
+
+func TestFailedWriteAcceptsNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys")
+	store, server := start(t, path, Faults{})
+	file := store.file
+	closed, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	store.file = closed
+	expectStatus(t, server, "a", validSMS, http.StatusInternalServerError)
+	if store.Known("a") {
+		t.Error("the key was accepted although it is not on disk")
+	}
+	store.file = file
+	expectStatus(t, server, "a", validSMS, http.StatusOK)
+	if n := store.Accepted()["a"]; n != 1 {
+		t.Errorf("accepted %d times after the write worked again", n)
+	}
+}
+
 func TestKeysSurviveARestartAndACutOffWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys")
 	if err := os.WriteFile(path, []byte("whole\ncut"), 0o600); err != nil {
