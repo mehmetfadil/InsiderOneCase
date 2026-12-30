@@ -46,6 +46,7 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - The mock provider is outside the chain and is treated as an external system.
 - Services never call each other directly. They communicate only through asynchronous RabbitMQ events.
 - HTTP is allowed only for browser to backend, the Claude API and the mock provider.
+- There is no login: `composer` and `tracking` accept only `localhost` and `127.0.0.1` as `Host`, on any port (one shared check), and reject state-changing requests from another origin. Both checks must exist before the approval endpoint is added; the existing consent endpoint needs them too.
 - Outbox in `composer` and for `delivery -> tracking`: write the event to the database in the same transaction as the data, then publish it to RabbitMQ. An event may arrive more than once or out of order, and every consumer must handle both. `tracking` accepts a message status only if its version number is newer than the one it has.
 - A service consumes events from at most one other service. RabbitMQ and the service's own database do not count.
 - No dependency cycles between services. An event round trip (A to B to A) is a cycle.
@@ -58,8 +59,7 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 - `docker compose up` starts everything, including the mock provider, without a `.env` file, and runs migrations and seed automatically.
 - The seed adds only missing records and never changes existing ones.
 - Each Go service has its own multi-stage Dockerfile. Keep final images small.
-- PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy.
-- A crashed service restarts on its own.
+- PostgreSQL and RabbitMQ have health checks and volumes. Services start only after both are healthy, and a crashed service restarts on its own.
 - Never set `container_name`: `delivery` runs with several replicas.
 - The RabbitMQ management UI is reachable only on `127.0.0.1`.
 
@@ -69,39 +69,46 @@ AI:
 - Claude returns only JSON that follows a schema (Claude API structured outputs), never SQL, and its output is never executed as SQL. The backend validates it (stop reason, schema, string lengths) and builds parameterized SQL itself.
 - Two calls: the segment first, validated, then the content, streamed. Content is a draft, with approval disabled, until fully validated. Never show a partly received token.
 - Model: `claude-sonnet-5-6`, changeable through an environment variable.
-- Invalid answer: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
-- If the Claude API is unreachable while a key is set, show an error. Never fall back silently to the mock LLM.
+- Invalid answer, including one cut off by the token limit: up to 5 retries after the first request, waiting 1 s, 10 s, 1 min, 5 min and 10 min. Then show a clear error and a "try again" button. Retries run in the background and continue after the page is closed or the service restarts; the sidebar shows the campaign as being retried, and a "try now" button skips the wait.
+- A failed call is retried or shown at once depending on its cause (`DECISIONS.md` 14). A refusal gets no "try again" button. Never fall back silently to the mock LLM while a key is set.
+- Never show a rejected answer's text: show only the reason and that it is being retried, and remove a partly streamed draft.
+- The backend is a bridge: show a valid answer without cutting, summarizing or changing it (only fill in masked values), and always show what Claude reports (unsupported condition, ignored part of the brief, refusal).
 - Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
-- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. On any other condition, stop and name it; never drop it silently.
+- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira.
+- "Everyone" needs a brief that clearly says so and Claude reporting it explicitly; reject an empty rule without that report. Before approval the marketer sees "everyone" and the number of people. A brief without an audience is not retried: ask the marketer for one.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
 Masking:
 - Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
 - The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
+- Claude marks every token in the segment answer as "audience", "offer" or "ignored" (in an ignored part of the brief; national ID and card numbers always); reject an answer with an unmarked token. Each occurrence in the brief gets its own token. Every token in the segment rule is marked audience, and every audience token is used in the rule. Audience and ignored tokens (not their values) must not appear in the messages.
+- Required tokens: offer discounts, coupons and prices in both SMS and email; offer links, phone numbers and email addresses in the email body (the subject may repeat one but does not replace it), optional in the SMS.
 - Reject and retry an answer that misses a required token, attaches a suffix to a token, contains an unknown token or variable, puts a percent sign or currency next to a token that already includes it, or, in message texts, contains a number, link or coupon that is not in the brief.
 - Approval is blocked while a text contains an unknown `{{...}}`.
-- `{{...}}` typed in a brief is plain text.
 - Never log the original brief or the masked values.
 - A marketer's edit that makes a value differ from the brief is allowed with a warning.
 
 Content:
 - SMS is at most 160 characters and an email subject at most 80.
 - Messages are in the language of the brief; the interface and system notices are in English. Email bodies are plain text.
-- Personalization variables such as `{{first_name}}` are supported. Character limits apply after personalization.
+- Personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in a brief. Before a Claude call, remove the braces from any other typed `{{...}}`; the stored brief stays unchanged. Character limits apply after personalization.
 - While anyone is over a limit, block approval in the UI and the backend. The approval screen lists those people with their filled-in messages; only people who consented to that channel are listed. Check again when the text is shortened. Never skip them or cut the text.
 - Regenerating from the brief replaces manual message edits only after the marketer confirms a warning.
 - Approval locks the audience and texts: no editing or regeneration afterwards.
 
 Sending:
 - Never message a user on a channel they have not consented to. Handle consent withdrawn after approval.
-- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy right before each send.
+- Consent events use their own queue. Each person + channel consent has a version number, +1 per change, and `delivery` accepts only a greater one. It checks its local copy immediately before every attempt.
 - Seeded users' consents reach `delivery` through the same consent queue. No record means no message: check 3 times, 5 seconds apart, then record it as skipped.
 - At most 100 messages per second per channel, in total across all workers. Space them evenly, one every 10 ms per channel; retries count towards the limit.
-- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key.
+- Same message = campaign + channel + person, with a unique constraint on the record. Every attempt, from any replica, uses the same idempotency key. A person is a user record: a phone number is unique per user, like the email, and stored as `+90` and 10 digits.
 - Never send the same message to the same person twice, including on double approval, with several workers, or when the provider accepts a message but the connection drops before it responds.
-- On a 429, obey `Retry-After` in both formats: seconds and HTTP date.
-- The mock provider sometimes returns errors, delays and 429 responses.
+- At approval `composer` publishes one event per person and channel with the personalized text, so `delivery` needs no user data from `composer`. Never log the name, phone number or email address in it.
+- Temporary errors (5xx, timeout, connection error): the first attempt plus 5 retries after 1 s, 10 s, 1 min, 5 min and 10 min, each plus a small random extra; configurable, short in tests; then failed. Permanent errors (such as an invalid number) fail at once. The provider timeout is 5 s.
+- On a 429, obey `Retry-After` in both formats, seconds and HTTP date: the whole channel waits, and no retry is used up.
+- A message is tried for at most 30 minutes from its first attempt. If it fails and it is unknown whether the provider accepted it, the reason is "outcome unknown".
+- Mock provider rates, changeable through environment variables and fixed in tests: 5% temporary errors, 2% 429, 5% delays that sometimes exceed 5 s, 1% accepted with a dropped connection.
 - The mock provider saves the idempotency key to a file on a volume before it reports success. Saving the key is what counts as accepting the message.
 
 UI:
@@ -121,9 +128,9 @@ Operations:
 - Never merge a PR without the user's explicit approval of that PR. The user reviews and tests each one. This includes `develop` to `main`.
 - Use merge commits only. Never squash, rebase, amend or force push.
 
-## Review before every PR
+## Review every third PR
 
-A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its findings are resolved first. This does not replace the user's review. It checks:
+To save tokens, a reviewer subagent (Opus 5.6) reviews once for every three PRs: before the third is opened, it reviews the changes of all three together, and its findings are resolved first. PRs that were not reviewed say so in their description. This does not replace the user's review. It checks:
 - Is this the shortest and cleanest way to do it?
 - Does it open a security hole?
 - What does it affect in features that already work?
@@ -132,6 +139,7 @@ A reviewer subagent (Opus 5.6) reviews the diff before the PR is opened, and its
 ## Subagents
 
 - The main agent only orchestrates. All code is written by subagents.
+- To save tokens, start a new subagent for each new feature instead of continuing an old one, and keep tasks and reports short.
 - Code: Opus 5.6 (`claude-opus-5-6`). Documentation and mock data: Sonnet 5.6 (`claude-sonnet-5-6`).
 - Tell every subagent to read `CLAUDE.md`, `DECISIONS.md` and `.claude/settings.json` before it starts.
 - After the user approves a merge, an Opus 5.6 subagent performs it and looks specifically for silent errors the merge could introduce, such as changes that merge without a conflict but break behaviour. It first tries the merged result in a separate place; if it finds a problem, it does not merge and reports instead.
