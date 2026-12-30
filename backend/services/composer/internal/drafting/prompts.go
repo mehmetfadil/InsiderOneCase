@@ -29,7 +29,7 @@ conditions: only these exist, and all of them must be true for a person:
 - added_to_cart: added something to the cart in the last X days.
 - purchased / not_purchased: bought something / nothing in the last X days.
 - purchase_count: number of purchases ever.
-- total_spend: money spent in total, ever. Copy the token of the amount into amount. If the brief gives the amount without a currency, copy its digits.
+- total_spend: money spent in total, ever. Copy the token of the amount into amount. If the brief gives the amount without a currency, copy its digits. If it names another currency, report the condition as unsupported.
 Copy the comparison of the brief exactly, for a count as for an amount, and never change the number to fit another one:
 - more_than, without the value itself: "over 500 TL", "more than 3", "500 TL üstü", "500 TL üzeri", "3'ten fazla".
 - at_least, with the value itself: "at least 500 TL", "3 or more", "en az 3", "500 TL ve üzeri".
@@ -83,7 +83,7 @@ token_use: every token in the input exactly once, saying which of your messages 
 Rules for the messages:
 - Change only what the request asks for. Keep the language, unless it asks for another one.
 - Copy a token exactly. Attach nothing to it: no letters, suffix or apostrophe before or after it. Put no percent sign or currency next to it.
-- Use no number, price, discount, link, phone number, email address or code that is not in the input.
+- Use no number, price, discount, link, phone number, email address or code that is not in the input. Do not invent conditions, dates or other offers.
 - You may use {{first_name}}, {{last_name}} and {{city}} for the person who gets the message. No other variable exists. Use no other curly braces.
 - sms: plain text, at most 160 characters after the values are filled in. Count a token with its length and {{first_name}} as 20 characters.
 - email_subject: one line, at most 80 characters counted in the same way.

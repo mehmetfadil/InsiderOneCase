@@ -23,6 +23,7 @@ func TestMask(t *testing.T) {
 		{"500 TL üzeri harcayana 1.500,50 TL", "{{amount_1}} üzeri harcayana {{amount_2}}", []string{"500 TL", "1.500,50 TL"}},
 		{"₺250, 5 bin TL, 100 liralık", "{{amount_1}}, {{amount_2}}, {{amount_3}}lık", []string{"₺250", "5 bin TL", "100 lira"}},
 		{"50 dolar, $20, 10 euros", "{{currency_1}}, {{currency_2}}, {{currency_3}}", []string{"50 dolar", "$20", "10 euros"}},
+		{"300 riyal, 50 ruble'den fazla, 20₽", "{{currency_1}}, {{currency_2}}'den fazla, {{currency_3}}", []string{"300 riyal", "50 ruble", "20₽"}},
 		{"5 European cities, 3 yeni ürün", "5 European cities, 3 yeni ürün", nil},
 		// Coupons.
 		{"YAZ20 koduyla", "{{coupon_1}} koduyla", []string{"YAZ20"}},

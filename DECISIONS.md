@@ -230,7 +230,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 19. Currency
 
-**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira. The backend finds it before the Claude call, because Claude would see only a token.
+**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency has its own kind of problem: the app stops, names the amount and says that only Turkish lira is supported. It never converts it or reads it as lira. The backend finds it before the Claude call, because Claude would see only a token.
 
 **Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
 

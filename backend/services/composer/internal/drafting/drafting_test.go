@@ -163,11 +163,15 @@ func TestMissingPeriodSaysWhatToAdd(t *testing.T) {
 func TestOtherCurrencyNeverReachesTheModel(t *testing.T) {
 	client := &scripted{}
 	_, err := ReadAudience(context.Background(), client, masking.Mask("People in Ankara who spent over 50 dollars."))
-	if outcome(t, err) != UnsupportedCondition || client.calls != 0 {
+	if outcome(t, err) != UnsupportedCurrency || client.calls != 0 {
 		t.Errorf("brief: %v after %d calls", err, client.calls)
 	}
+	var problem *Problem
+	if !errors.As(err, &problem) || !strings.Contains(problem.Message, "Only Turkish lira is supported") || len(problem.Conditions) != 1 || problem.Conditions[0] != "50 dollars" {
+		t.Errorf("got %+v", problem)
+	}
 	_, err = Rewrite(context.Background(), client, Texts{"a", "b", "c"}, "Offer €20 instead", nil)
-	if outcome(t, err) != UnsupportedCondition || client.calls != 0 {
+	if outcome(t, err) != UnsupportedCurrency || client.calls != 0 {
 		t.Errorf("follow-up: %v after %d calls", err, client.calls)
 	}
 }

@@ -56,8 +56,8 @@ var detectors = []struct {
 	{kind: Discount, expr: regexp.MustCompile(`%\s` + number + `|(?i:yüzde)\s+` + number + `|` + number + `\s?(?i:percent|per cent)`)},
 	{kind: Amount, expr: regexp.MustCompile(`₺\s?` + number + multiplier +
 		`|(?:` + number + `\s?[-–]\s?)?` + number + multiplier + `\s?(?:₺|(?i:TL|l[iİı]ra)|TRY\b)|(?i:TL)\s?` + number)},
-	{kind: Foreign, expr: regexp.MustCompile(`[$€£¥]\s?` + number + multiplier + `|(?i:USD|EUR|GBP|CHF)\s?` + number +
-		`|` + number + multiplier + `\s?(?:[$€£¥]|(?i:(?:USD|EUR|GBP|CHF|dollars?|euros?|euroluk|pounds?|yen)\b|dolar\p{L}*|avro\p{L}*|sterlin\p{L}*))`)},
+	{kind: Foreign, expr: regexp.MustCompile(`[$€£¥₽]\s?` + number + multiplier + `|(?i:USD|EUR|GBP|CHF)\s?` + number +
+		`|` + number + multiplier + `\s?(?:[$€£¥₽]|(?i:(?:USD|EUR|GBP|CHF|dollars?|euros?|euroluk|pounds?|yen)\b|dolar\p{L}*|avro\p{L}*|sterlin\p{L}*|rubl[ei]\p{L}*|riyal\p{L}*|dirham\p{L}*|dinar\p{L}*|manat\p{L}*))`)},
 	// A code after its name, quoted or in capitals, before its name, and on its own
 	// if it mixes capitals and digits.
 	{kind: Coupon, expr: regexp.MustCompile(codeWord + `\s*[:=]?\s*["“‘']([^"“”‘’'\s]{3,40})["”’']`), accept: isCode},

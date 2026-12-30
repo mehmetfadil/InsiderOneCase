@@ -37,6 +37,7 @@ type Problem struct {
 const (
 	UnsupportedBrief     = "unsupported_brief"
 	UnsupportedCondition = "unsupported_condition"
+	UnsupportedCurrency  = "unsupported_currency"
 	MissingPeriod        = "missing_period"
 	MissingAudience      = "missing_audience"
 	RefusedByModel       = "refused"
@@ -61,8 +62,8 @@ func checkCurrency(tokens []masking.Token) error {
 		return nil
 	}
 	return &Problem{
-		Kind:       UnsupportedCondition,
-		Message:    "Only amounts in Turkish lira are supported.",
+		Kind:       UnsupportedCurrency,
+		Message:    "Only Turkish lira is supported. Give every amount in lira.",
 		Conditions: amounts,
 	}
 }

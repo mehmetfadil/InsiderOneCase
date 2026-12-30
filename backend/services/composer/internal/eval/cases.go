@@ -265,7 +265,12 @@ var Cases = []Case{
 	{
 		Name:    "another currency",
 		Brief:   "Offer 10% off to customers who spent over 50 dollars.",
-		Problem: drafting.UnsupportedCondition, Names: "50 dollars",
+		Problem: drafting.UnsupportedCurrency, Names: "50 dollars",
+	},
+	{
+		Name:    "another currency in the offer, in Turkish",
+		Brief:   "Ankara'daki müşterilere 20 euro indirim gönder.",
+		Problem: drafting.UnsupportedCurrency, Names: "20 euro",
 	},
 	{
 		Name:    "no audience",

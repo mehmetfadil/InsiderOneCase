@@ -170,7 +170,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID and card numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
 - **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts.
 - **Checks.** An answer is rejected if, for example, it leaves out a discount, attaches a suffix to a value, invents a number or link, is too long, or does not say clearly who gets the campaign.
-- **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without a period (the marketer is told to add one), an unsupported condition, an amount in another currency (found before Claude is called), or no campaign at all.
+- **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without a period (the marketer is told to add one), an unsupported condition, an amount in another currency (found before Claude is called; only Turkish lira is supported), or no campaign at all.
 - **Retries.** An invalid answer or an API that cannot be reached gets up to 5 retries, after 1 s, 10 s, 1 min, 5 min and 10 min, or later if the API asks for it. The audience and the texts each have their own 5 retries. A refusal or a rejected request, such as a wrong key, is shown at once.
 - **Workers.** Every `composer` replica works on up to 4 drafts at a time. The state is in PostgreSQL. A lease of 30 s, renewed while the call runs, gives each draft to one worker, and an answer is saved only by the worker that holds the lease. If a worker crashes, another one starts again when the lease ends, and that counts as a failed attempt.
 - **Live updates.** Changes reach the event streams of all replicas through PostgreSQL `LISTEN`/`NOTIFY`.
@@ -269,7 +269,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - `tracking` can run several replicas, but `docker-compose.yml` gives it a fixed host port, so `--scale tracking=2` fails.
 - Published outbox rows are not deleted, and neither are the rows of finished messages in `delivery` and `tracking`.
 - The seeded history is dated relative to the first seed run and does not move. Conditions on "the last 30 days" of cart additions or purchases match fewer users after a few days and none after about 30. `docker compose down -v` resets this, but deletes all data.
-- Amounts are in Turkish lira only.
+- Amounts are in Turkish lira only. The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without any currency is read as lira.
 - PostgreSQL is a single container. If it goes down, all three services are affected.
 - The app has no login, so the published ports are bound to 127.0.0.1 only.
 - `composer` and `tracking` do not check the `Host` header yet, and `composer` does not check the request origin, so a malicious website could change consents and campaigns, or read campaigns, statistics and metrics through DNS rebinding.

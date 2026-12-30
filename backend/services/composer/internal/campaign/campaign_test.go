@@ -361,7 +361,7 @@ func TestFollowUp(t *testing.T) {
 	}
 
 	c = f.settled(f.must(f.sendMessage(ctx, c.ID, c.Version, "Offer 50 dollars")).ID)
-	if problem := c.last().Problem; problem == nil || problem.Kind != drafting.UnsupportedCondition || c.CurrentDraft().ID != 2 {
+	if problem := c.last().Problem; problem == nil || problem.Kind != drafting.UnsupportedCurrency || c.CurrentDraft().ID != 2 {
 		t.Errorf("other currency: %+v", problem)
 	}
 }
