@@ -1,0 +1,279 @@
+package audience
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+)
+
+// Rule says who gets a campaign. All conditions must be true.
+type Rule struct {
+	// Everyone is true only if the brief clearly says so. A rule without
+	// conditions is otherwise invalid, so that it never means everyone by accident.
+	Everyone   bool        `json:"everyone"`
+	Conditions []Condition `json:"conditions"`
+}
+
+// Condition is one condition. Its type decides which other fields are set.
+type Condition struct {
+	Type        string   `json:"type"`
+	Cities      []string `json:"cities,omitempty"`
+	Days        int      `json:"days,omitempty"`
+	Comparison  string   `json:"comparison,omitempty"`
+	Count       *int64   `json:"count,omitempty"`
+	AmountMinor *int64   `json:"amount_minor,omitempty"` // in kuruş
+}
+
+// The supported condition types.
+const (
+	City          = "city"
+	AddedToCart   = "added_to_cart"
+	Purchased     = "purchased"
+	NotPurchased  = "not_purchased"
+	PurchaseCount = "purchase_count"
+	TotalSpend    = "total_spend"
+)
+
+// The supported comparisons.
+const (
+	AtLeast = "at_least"
+	AtMost  = "at_most"
+	Exactly = "exactly"
+)
+
+const (
+	maxConditions = 20
+	maxCities     = 100
+	maxCityLength = 100
+	maxDays       = 3650
+)
+
+var operators = map[string]string{AtLeast: ">=", AtMost: "<=", Exactly: "="}
+
+// Validate rejects a rule that is incomplete or would match everyone although
+// it does not say so. The error does not repeat any value of the rule.
+func (r Rule) Validate() error {
+	if r.Everyone != (len(r.Conditions) == 0) {
+		return errors.New("everyone and conditions contradict each other")
+	}
+	if len(r.Conditions) > maxConditions {
+		return errors.New("too many conditions")
+	}
+	for i, c := range r.Conditions {
+		if err := c.validate(); err != nil {
+			return fmt.Errorf("condition %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func (c Condition) validate() error {
+	switch c.Type {
+	case City:
+		if len(c.Cities) == 0 || len(c.Cities) > maxCities {
+			return errors.New("invalid number of cities")
+		}
+		for _, city := range c.Cities {
+			if FoldCity(city) == "" || len(city) > maxCityLength {
+				return errors.New("invalid city")
+			}
+		}
+		return nil
+	case AddedToCart, Purchased, NotPurchased:
+		if c.Days < 1 || c.Days > maxDays {
+			return errors.New("invalid number of days")
+		}
+		return nil
+	case PurchaseCount:
+		return validateComparison(c.Comparison, c.Count)
+	case TotalSpend:
+		return validateComparison(c.Comparison, c.AmountMinor)
+	}
+	return errors.New("unknown type")
+}
+
+func validateComparison(comparison string, value *int64) error {
+	switch {
+	case operators[comparison] == "":
+		return errors.New("unknown comparison")
+	case value == nil || *value < 0:
+		return errors.New("invalid value")
+	case comparison == AtLeast && *value == 0:
+		return errors.New("at least 0 matches everyone")
+	}
+	return nil
+}
+
+// Segment is a rule with the people it matches.
+type Segment struct {
+	Rule
+	Matched    int        `json:"matched"`
+	Recipients Recipients `json:"recipients"`
+}
+
+// Recipients counts the matching people who agreed to each channel.
+type Recipients struct {
+	SMS   int `json:"sms"`
+	Email int `json:"email"`
+}
+
+// Recipient is a person with the values of the personalization variables.
+type Recipient struct {
+	UserID    int64  `json:"user_id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	City      string `json:"city"`
+}
+
+// Count finds how many people a valid rule matches right now. Cities are
+// returned in the spelling of the user data.
+func Count(ctx context.Context, db *pgxpool.Pool, rule Rule) (Segment, error) {
+	query, err := newQuery(ctx, db, &rule)
+	if err != nil {
+		return Segment{}, err
+	}
+	segment := Segment{Rule: rule}
+	err = db.QueryRow(ctx, `
+		SELECT count(*),
+			count(*) FILTER (WHERE `+consented(events.ChannelSMS)+`),
+			count(*) FILTER (WHERE `+consented(events.ChannelEmail)+`)
+		FROM users u WHERE `+query.where, query.args...).
+		Scan(&segment.Matched, &segment.Recipients.SMS, &segment.Recipients.Email)
+	return segment, err
+}
+
+// ListRecipients returns the people a valid rule matches right now who agreed
+// to the channel.
+func ListRecipients(ctx context.Context, db *pgxpool.Pool, rule Rule, channel string) ([]Recipient, error) {
+	if !events.ValidChannel(channel) {
+		return nil, errors.New("unknown channel")
+	}
+	query, err := newQuery(ctx, db, &rule)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(ctx, `
+		SELECT u.id, u.first_name, u.last_name, u.city
+		FROM users u WHERE `+consented(channel)+` AND `+query.where+` ORDER BY u.id`, query.args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Recipient])
+}
+
+// consented takes one of the channel constants, never outside input.
+func consented(channel string) string {
+	return `EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.channel = '` + channel + `' AND c.granted)`
+}
+
+// query is a condition on "users u". Every value of the rule is a parameter.
+type query struct {
+	where string
+	args  []any
+}
+
+func newQuery(ctx context.Context, db *pgxpool.Pool, rule *Rule) (query, error) {
+	if err := rule.Validate(); err != nil {
+		return query{}, err
+	}
+	if rule.Everyone {
+		return query{where: "true"}, nil
+	}
+
+	var q query
+	var parts []string
+	param := func(value any) string {
+		q.args = append(q.args, value)
+		return fmt.Sprintf("$%d", len(q.args))
+	}
+	conditions := slices.Clone(rule.Conditions)
+	for i, c := range conditions {
+		switch c.Type {
+		case City:
+			spellings, names, err := matchCities(ctx, db, c.Cities)
+			if err != nil {
+				return query{}, err
+			}
+			conditions[i].Cities = names
+			parts = append(parts, `u.city = ANY(`+param(spellings)+`::text[])`)
+		case AddedToCart:
+			parts = append(parts, `EXISTS (SELECT FROM cart_additions a
+				WHERE a.user_id = u.id AND a.added_at >= now() - make_interval(days => `+param(c.Days)+`))`)
+		case Purchased, NotPurchased:
+			exists := `EXISTS (SELECT FROM purchases p
+				WHERE p.user_id = u.id AND p.purchased_at >= now() - make_interval(days => ` + param(c.Days) + `))`
+			if c.Type == NotPurchased {
+				exists = "NOT " + exists
+			}
+			parts = append(parts, exists)
+		case PurchaseCount:
+			parts = append(parts, `(SELECT count(*) FROM purchases p WHERE p.user_id = u.id) `+
+				operators[c.Comparison]+` `+param(*c.Count)+`::bigint`)
+		case TotalSpend:
+			parts = append(parts, `(SELECT coalesce(sum(p.amount_minor), 0) FROM purchases p WHERE p.user_id = u.id) `+
+				operators[c.Comparison]+` `+param(*c.AmountMinor)+`::bigint`)
+		default:
+			return query{}, errors.New("unknown condition type")
+		}
+	}
+	rule.Conditions = conditions
+	q.where = strings.Join(parts, "\n AND ")
+	return q, nil
+}
+
+// matchCities finds every spelling the user data has for the cities, and one
+// name per city to show. A city where no user lives keeps its name.
+func matchCities(ctx context.Context, db *pgxpool.Pool, cities []string) (spellings, names []string, err error) {
+	rows, err := db.Query(ctx, `SELECT city FROM users GROUP BY city ORDER BY count(*) DESC, city`)
+	if err != nil {
+		return nil, nil, err
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, nil, err
+	}
+	spellings = []string{}
+	seen := map[string]bool{}
+	for _, city := range cities {
+		key := FoldCity(city)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		name := strings.TrimSpace(city)
+		found := false
+		for _, s := range stored {
+			if FoldCity(s) == key {
+				if !found {
+					name, found = s, true
+				}
+				spellings = append(spellings, s)
+			}
+		}
+		names = append(names, name)
+	}
+	return spellings, names, nil
+}
+
+// FoldCity gives every spelling of a city the same form, whatever the case and
+// the accents: İstanbul, Istanbul and ISTANBUL.
+func FoldCity(name string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Mn, r): // the accent of a decomposed letter
+			return -1
+		case r == 'ı':
+			return 'i'
+		}
+		return unicode.ToLower(r)
+	}, norm.NFD.String(strings.TrimSpace(name)))
+}
