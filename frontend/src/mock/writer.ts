@@ -14,37 +14,18 @@ import {
   personalize,
   SMS_LIMIT,
 } from '../domain/personalize'
-import { CITIES, PEOPLE, type Person } from './people'
+import { readAudience } from './audience'
+import { PEOPLE, type Person } from './people'
 
 /** Stands in for the model and the backend checks: simple text matching, demo data only. */
 
 const TURKISH = /[çğıöşüİ]|indirim|sepet|kampanya/i
 const PERCENT = /%\s?\d+|\d+\s?%/g
 
+/** Only for a brief without a problem, so that nothing is ever assumed. */
 export function readSegment(brief: string): Segment {
-  const text = brief.toLocaleLowerCase('tr')
-  const conditions: Condition[] = []
-  const cities = CITIES.filter(
-    (city) =>
-      text.includes(city.toLocaleLowerCase('tr')) ||
-      brief.toLowerCase().includes(city.replace('İ', 'I').toLowerCase()),
-  )
-  if (cities.length > 0) conditions.push({ type: 'city', cities })
-
-  const days = Number(/(\d+)\s*(gün|day)/.exec(text)?.[1] ?? 30)
-  if (/sepet|cart/.test(text)) conditions.push({ type: 'added_to_cart', days })
-  if (/alışveriş yapma|satın alma|not bought|no purchase|without buying/.test(text)) {
-    conditions.push({ type: 'not_purchased', days })
-  }
-  const spend = /(\d+)\s*(tl|lira)/.exec(text)?.[1]
-  if (spend) {
-    conditions.push({
-      type: 'total_spend',
-      comparison: 'at_least',
-      amount_minor: Number(spend) * 100,
-    })
-  }
-
+  const { conditions, problem } = readAudience(brief)
+  if (problem) throw new Error(problem.message)
   const matched = peopleIn(conditions)
   return {
     everyone: conditions.length === 0,

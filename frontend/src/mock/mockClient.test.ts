@@ -97,6 +97,17 @@ it('does not approve the older draft after a changed brief fails', async () => {
   expect(store.campaign?.status).toBe('stopped')
 })
 
+it('stops at a missing period instead of assuming one', async () => {
+  const store = await start('Offer 10% off to people in Bursa with something in their cart.')
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(store.campaign?.status).toBe('stopped')
+  expect(store.campaign?.turns[0]).toMatchObject({
+    segment: null,
+    content: null,
+    problem: { kind: 'missing_period', can_retry: false },
+  })
+})
+
 it('has a seeded draft that people over the limit block', async () => {
   const store = useCampaignStore()
   await settle(store.open(8))

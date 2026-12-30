@@ -23,6 +23,7 @@ import {
   lastTurn,
 } from '../domain/campaign'
 import { campaignTotals } from '../domain/stats'
+import { readAudience } from './audience'
 import { deliverOne, emptyStats, newTurn, seedCampaigns } from './seed'
 import { checkContent, readSegment, rewriteMessages, writeMessages } from './writer'
 
@@ -406,22 +407,6 @@ function problemWith(brief: string): Problem | null {
       can_retry: false,
     }
   }
-  if (/shoes|ayakkab/i.test(brief)) {
-    return {
-      kind: 'unsupported_condition',
-      message: 'The audience was not selected, because it needs something the system cannot check.',
-      conditions: ['people who like red shoes'],
-      can_retry: false,
-    }
-  }
-  if (!/cart|sepet|everyone|herkes|people|customers|kullanıcı|müşteri/i.test(brief)) {
-    return {
-      kind: 'missing_audience',
-      message: 'The brief does not say who should get the campaign.',
-      conditions: [],
-      can_retry: false,
-    }
-  }
   if (/hack|dolandır/i.test(brief)) {
     return {
       kind: 'refused',
@@ -430,5 +415,5 @@ function problemWith(brief: string): Problem | null {
       can_retry: false,
     }
   }
-  return null
+  return readAudience(brief).problem
 }
