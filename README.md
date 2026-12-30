@@ -4,12 +4,13 @@ A marketer writes a campaign brief in natural language, reviews the audience seg
 
 ## Status
 
-The campaign flow described above is not implemented yet. What exists:
+The campaign flow described above is only partly implemented. What exists:
 
 - the service skeletons, health endpoints and Docker infrastructure
 - database schemas for `composer` and `delivery`, applied by one-shot migrations
 - 3,000 made-up users with cart and purchase history and SMS/email consents
 - consent changes that reach `delivery` through an outbox and a dedicated queue
+- drafts in `composer`: a brief becomes an audience and SMS/email texts, with Claude or with a mock LLM, over an HTTP API with live updates
 - sending approved messages from `delivery` to the mock provider, with a shared rate limit, retries and consent checks
 
 Sending works, but it cannot be started from the app yet: approval is not built, so nothing publishes approved messages. Tracking data, metrics and the frontend are not built either. The design decisions are in [`DECISIONS.md`](DECISIONS.md).
@@ -78,6 +79,38 @@ Reset, which also deletes all PostgreSQL and RabbitMQ data and the keys the mock
 docker compose down -v
 ```
 
+### Creating a draft
+
+There is no interface yet, but the API works without one. Start a draft and look at it a few seconds later:
+
+```sh
+curl -X POST http://127.0.0.1:8081/api/campaigns -d '{"brief": "Remind people in Ankara about 20% off."}'
+curl http://127.0.0.1:8081/api/campaigns/1
+```
+
+Without `ANTHROPIC_API_KEY`, a mock LLM writes the drafts. It recognizes common briefs in Turkish and English by keywords and is not a language model. With a key, only Claude is used; the mock never replaces it when the API fails.
+
+| Request | Body | Does |
+| --- | --- | --- |
+| `GET /api/campaigns/events?campaign_id=1` | | Streams the campaign list and, with the optional `campaign_id`, one campaign (server-sent events) |
+| `POST /api/campaigns` | `brief` | Creates a campaign and starts its draft |
+| `GET /api/campaigns/{id}` | | Returns a campaign |
+| `POST /api/campaigns/{id}/messages` | `version`, `message` | Asks for a change of the texts. The audience cannot be changed this way |
+| `POST /api/campaigns/{id}/regenerate` | `version`, `brief` | Starts again with a changed brief |
+| `POST /api/campaigns/{id}/retry` | | Skips the wait before a retry, or tries again after an error |
+| `POST /api/campaigns/{id}/cancel` | `version` | Cancels a requested change |
+| `PUT /api/campaigns/{id}/content` | `version`, `sms`, `email_subject`, `email_body` | Saves the marketer's own texts |
+
+Every action returns the campaign. `version` is the version the marketer saw. Errors have the form `{"error": "...", "code": "..."}`:
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_request` | The body is not valid, a brief or message is empty or longer than 4,000 characters, or there is nothing to change or cancel |
+| 404 | `not_found` | No such campaign |
+| 409 | `stale_version` | The campaign changed in the meantime, or a draft is being written |
+| 409 | `locked` | The campaign is approved |
+| 500, 503 | `internal` | Internal error, or live updates are not available |
+
 ## Tests
 
 ```sh
@@ -86,12 +119,26 @@ make test
 
 It runs `go vet` and `go test -race` on the backend inside a Go container, so Go does not have to be installed. The tests use their own PostgreSQL and RabbitMQ in Docker (`docker-compose.test.yml`), not the ones of a running app. Do not run two test runs at once on one machine: they share a Compose project, which each run removes when it ends.
 
+### Eval set
+
+`backend/services/composer/internal/eval/cases.go` holds sample briefs with the expected audience, values and outcome, including prompt injection, unsupported conditions and briefs without an audience. `make test` runs them against the mock LLM. That tests the masking, the checks and the mock, not the quality of Claude's answers.
+
+To run them once against the real Claude API, set `ANTHROPIC_API_KEY` in `.env` or the environment. This costs money, and it does not need a running app:
+
+```sh
+docker compose run --rm --build --no-deps composer eval
+```
+
+It prints each case with its SMS and subject, and exits non-zero if a case fails. A single run says little about a rare mistake.
+
 ## Configuration
 
 `.env` is optional. To override a default, copy `.env.example` to `.env` and edit it: host ports, the development credentials and the settings below.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `ANTHROPIC_API_KEY` | empty | Claude API key, passed only to `composer`. Empty means the mock LLM |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-6` | Claude model |
 | `RETRY_DELAYS` | `1s,10s,1m,5m,10m` | Waits before the retries of a message, one retry per value, each plus up to 10% at random |
 | `MOCK_TEMPORARY_ERROR_PERCENT` | `5` | Requests the mock provider fails |
 | `MOCK_RATE_LIMIT_PERCENT` | `2` | Requests it answers with 429 |
@@ -116,6 +163,16 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - One PostgreSQL container holds three databases, one per service, each with its own user. A service cannot connect to another service's database.
 - The mock provider serves `POST /messages` (with an `Idempotency-Key` header), `GET /accepted` and `GET /health/live`. It publishes no host port. It saves accepted keys in `/data/accepted-keys` on the volume `mock-provider-data`; keys that arrive together share one disk sync, and it reports success only after the sync.
 
+## Drafts
+
+- **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID and card numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
+- **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts.
+- **Checks.** An answer is rejected if, for example, it leaves out a discount, attaches a suffix to a value, invents a number or link, is too long, or does not say clearly who gets the campaign.
+- **Problems.** Some briefs stop at once, without a retry: no audience, an unsupported condition, an amount in another currency (found before Claude is called), or no campaign at all.
+- **Retries.** An invalid answer or an API that cannot be reached gets up to 5 retries, after 1 s, 10 s, 1 min, 5 min and 10 min, or later if the API asks for it. The audience and the texts each have their own 5 retries. A refusal or a rejected request, such as a wrong key, is shown at once.
+- **Workers.** Every `composer` replica works on up to 4 drafts at a time. The state is in PostgreSQL. A lease of 30 s, renewed while the call runs, gives each draft to one worker, and an answer is saved only by the worker that holds the lease. If a worker crashes, another one starts again when the lease ends, and that counts as a failed attempt.
+- **Live updates.** Changes reach the event streams of all replicas through PostgreSQL `LISTEN`/`NOTIFY`.
+
 ## Sending
 
 `delivery` takes approved messages from the queue `delivery.messages` (exchange `composer.events`, routing key `message.approved`). Nothing in `composer` publishes this event yet, so sending cannot be started from the app.
@@ -135,8 +192,16 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 
 ## Known limitations
 
-- The campaign flow, tracking data, metrics and the frontend are not implemented. Sending works, but cannot be started from the app yet.
-- `ANTHROPIC_API_KEY` is listed in `.env.example`, but nothing reads it yet.
+- Approval, tracking data, metrics and the frontend are not implemented. Drafts and sending work, but nothing connects them yet.
+- The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
+- The mock LLM knows only common phrases and 14 cities. It can misread other briefs.
+- Values are found by rules. Person names, unusual coupon codes and amounts written in words can be missed; they then reach Claude and are not checked.
+- The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
+- Some prompt injection may get into a draft. Claude has no access to the database or to sending.
+- Briefs, messages and masked values are stored unencrypted.
+- "Over 500 TL" includes exactly 500 TL. A cart or purchase condition without a period is reported as unsupported, and so is a number of purchases or a total within a period.
+- An audience is counted when the draft is written, and its length checks are done when the draft is written or edited. Both can be out of date later.
+- If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
 - A person who has consented is skipped if their consent record arrives after the last check.
 - If the outcome of an attempt is unknown, the message may have arrived although it is shown as `failed` or `skipped`.
@@ -149,4 +214,4 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - Amounts are in Turkish lira only.
 - PostgreSQL is a single container. If it goes down, all three services are affected.
 - The app has no login, so the published ports are bound to 127.0.0.1 only.
-- `composer` does not check the `Host` header or the request origin yet, so a malicious website could change consents through DNS rebinding.
+- `composer` does not check the `Host` header or the request origin yet, so a malicious website could change consents and campaigns, and read campaigns through DNS rebinding.

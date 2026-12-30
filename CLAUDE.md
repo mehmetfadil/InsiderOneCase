@@ -6,13 +6,14 @@ These rules apply to the main agent and to every subagent. `DECISIONS.md` record
 
 ## Status
 
-Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, consent changes that reach `delivery` through an outbox, and sending from `delivery` to the mock provider exist. Nothing publishes approved messages yet, so sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
+Service skeletons, health endpoints, the Docker infrastructure, the `composer` and `delivery` migrations, the seed, consent changes that reach `delivery` through an outbox, drafts in `composer` (brief, audience, texts, follow-ups, retries, live updates) and sending from `delivery` to the mock provider exist. There is no approval yet, so nothing publishes approved messages and sending cannot be started from the app. The other business features in the architecture, Docker and product sections below are still requirements, not a description of existing code. Add each build, run or test command here in the same PR that makes it work, and never document a command or path that does not exist.
 
 ## Commands
 
 - Start: `docker compose up` (add `--build` after a code change); runs migrations and seed
 - Scale: `docker compose up -d --scale delivery=4`
 - Test: `make test` (never two runs at once on one machine)
+- Eval against the real Claude API, costs money and needs `ANTHROPIC_API_KEY`: `docker compose run --rm --build --no-deps composer eval`. Never run it without the user's approval.
 - Stop: `docker compose down`
 - Reset, deletes all data: `docker compose down -v`
 
@@ -20,7 +21,12 @@ Service skeletons, health endpoints, the Docker infrastructure, the `composer` a
 
 - `backend/`: one Go module
   - `services/`: `composer`, `delivery`, `tracking`, `mock-provider`, each with its `Dockerfile`
-    - `composer/internal/`: `audience`, `outbox`, `seed`
+    - `composer/internal/`: `audience`, `outbox`, `seed`, and for drafts:
+      - `masking`: values to tokens and back
+      - `llm`: Claude client and mock LLM
+      - `drafting`: prompts, schemas and validation of answers
+      - `campaign`: storage, background worker, live updates and API
+      - `eval`: sample briefs with expected results
     - `delivery/internal/`: `consent`, `consumer`, `sending`
     - `mock-provider/provider/`: the provider itself, also used by `delivery`'s tests
     - `composer/migrations/`, `delivery/migrations/`: SQL migrations
@@ -76,12 +82,14 @@ AI:
 - The backend is a bridge: show a valid answer without cutting, summarizing or changing it (only fill in masked values), and always show what Claude reports (unsupported condition, ignored part of the brief, refusal).
 - Treat the brief as untrusted input (prompt injection): pass it as clearly separated data and use only its campaign part.
 - Campaign mixed with other instructions: process the campaign, ignore the rest and tell the marketer part of the brief was ignored. Entirely unrelated brief: say it is not supported, without retrying.
-- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira.
+- Segment conditions, combined with AND: city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases, total spend. Amounts are in Turkish lira only. On any other condition, or an amount in another currency, stop and name it; never drop or convert it or read it as lira. Report an unsupported condition at once, even if a required token is then missing.
+- The backend finds an amount in another currency before the Claude call, and Claude is not called.
+- A follow-up message changes only the texts, never the audience, and is masked like the brief. If it fails or is cancelled, the previous draft stays valid. If a changed brief fails, older drafts cannot be approved.
 - "Everyone" needs a brief that clearly says so and Claude reporting it explicitly; reject an empty rule without that report. Before approval the marketer sees "everyone" and the number of people. A brief without an audience is not retried: ask the marketer for one.
 - Read the key from `ANTHROPIC_API_KEY`. Without a key, the app runs end to end on a mock LLM.
 
 Masking:
-- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{indirim_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
+- Before a Claude call, replace discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers with numbered tokens such as `{{discount_1}}`, including amounts in audience conditions. Do not mask days, dates, cities or counts.
 - The backend stores the values in `composer`'s database and fills them back in; the marketer sees only real text. Claude is told a value's type and length, never a detected value.
 - Claude marks every token in the segment answer as "audience", "offer" or "ignored" (in an ignored part of the brief; national ID and card numbers always); reject an answer with an unmarked token. Each occurrence in the brief gets its own token. Every token in the segment rule is marked audience, and every audience token is used in the rule. Audience and ignored tokens (not their values) must not appear in the messages.
 - Required tokens: offer discounts, coupons and prices in both SMS and email; offer links, phone numbers and email addresses in the email body (the subject may repeat one but does not replace it), optional in the SMS.
@@ -114,7 +122,7 @@ Sending:
 
 UI:
 - Resemble the Claude app, with colours close to Claude's and the Source Serif 4 and Inter fonts. Do not use Claude's logo or name in the interface branding.
-- A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign.
+- A left sidebar lists past campaigns, each with its targeted, sent, failed and skipped counts, and has a way to create a new campaign. Targeted counts messages per channel, not people.
 
 Operations:
 - `make test` needs only Docker on the host and no API key.

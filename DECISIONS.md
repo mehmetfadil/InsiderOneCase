@@ -146,7 +146,9 @@ The interface resembles the Claude app, with colours close to Claude's and the S
 
 **Alternative:** One call for both. Not chosen: the content would be written before the segment is validated.
 
-**Trade-off:** Two calls per generation, and the streamed draft can still fail validation.
+A follow-up message is a single call that gets the current texts and the message, both masked. It can change only the texts: its answer has no place for an audience, and a request for another one is reported to the marketer. If a follow-up fails for good or is cancelled, the previous draft stays valid. If a changed brief fails, the older drafts cannot be used any more, because they belong to another brief.
+
+**Trade-off:** Two calls per generation, and the streamed draft can still fail validation. Claude does not see earlier follow-ups, so "undo that" does not work.
 
 ## 14. When a Claude call fails
 
@@ -156,7 +158,11 @@ An answer cut off by the token limit counts as invalid. A call that fails while 
 - A refusal, an invalid key and any other request the API rejects as wrong (bad request, unknown model) show an error at once, without retry. A refusal is therefore not retried as an invalid answer, and has no "try again" button: the marketer changes the brief.
 - A timeout, an unreachable API, a 429, an overload or a server error follows the same schedule of 5 retries and then shows an error. If the API sends a longer `Retry-After`, that wait is used.
 
-The app never switches silently to the mock LLM.
+The audience and the texts are separate calls, and each has its own 5 retries. An audience that was already found is kept.
+
+The state of a draft is in PostgreSQL. A worker takes it with a lease and renews the lease during the call, so several `composer` replicas never work on the same draft, and only the holder of the lease can save an answer. A cancelled draft has no lease, so a late answer is ignored. A crash counts as a failed attempt; a normal shutdown does not.
+
+The app never switches silently to the mock LLM. The mock is used only when no key is set. It goes through the same masking, checks and streaming.
 
 The text of a rejected answer is not shown. The marketer sees only the reason and that it is being retried. If part of a streamed draft is already visible, the draft is removed and the reason is shown.
 
@@ -168,15 +174,17 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 15. Masking values before they reach Claude
 
-**Decision:** Before the call, the backend replaces values with numbered tokens such as `{{indirim_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
+**Decision:** Before the call, the backend replaces values with numbered tokens such as `{{discount_1}}` and stores the values in `composer`'s database. After the answer it fills them back in, so the marketer sees only the real text and does not notice the masking.
 - Masked: discount rates and amounts, prices, coupon codes, phone numbers, emails, links, national ID (TC kimlik) and card numbers. This includes amounts in audience conditions ("spent over 500 TL"): Claude puts the token in the rule and the backend inserts the value.
 - Not masked: days and dates, cities (needed for inference) and counts.
 - Claude is told the type and length of a value ("percentage discount, 3 characters"), not the value.
 - Tokens are numbered so they do not clash with `{{first_name}}`, which is filled at send time. The supported personalization variables are `{{first_name}}`, `{{last_name}}` and `{{city}}`, also when typed in the brief. Before the call, the backend removes the braces from any other typed `{{...}}`, so it is plain text and cannot be mistaken for a token; the stored brief stays unchanged.
 - Claude marks every token in the segment answer as "audience", "offer" or "ignored", and the backend rejects an answer that leaves a token unmarked. Tokens in an ignored part of the brief are "ignored", and national ID and card numbers always are; otherwise a link in an injected sentence could become required in every email.
 - Each occurrence in the brief gets its own token, so equal amounts can have different roles. A token used in the segment rule must be marked audience, and every audience token must be used in the rule.
+- An amount in an unsupported condition ("last cart above 500 TL") has no place in the rule. The unsupported condition is reported at once, although the token is then missing.
 - Audience and ignored tokens must not appear in the messages: in "20% off for people who spent over 500 TL", the token for 500 TL belongs to the audience. The check is on tokens, not values, so an offer may have the same value.
 - Required offer values: a discount, coupon or price must appear in both the SMS and the email. A link, phone number or email address is required in the email and optional in the SMS, because of the 160 limit. "In the email" means the body; the subject may repeat a value but does not replace it. This defines a missing required token.
+- A follow-up can replace or remove a value, so there the backend cannot know which tokens are required. Claude reports which text uses which token, the backend checks that this is true, and a difference from the brief is shown as a warning. Equal values share one token.
 - An answer is rejected and retried if a required token is missing or a suffix is attached to a token, because Turkish suffixes depend on the number ("%20'ye" but "%30'a"). It is also rejected if it contains an unknown token or variable, or puts a percent sign or currency next to a token that already includes it.
 - The check for invented numbers, links and coupons applies to message texts only. In the segment, a period or count may be converted from words ("one week" to 7 days); the marketer sees the resulting rule before approving.
 - Approval is blocked while a text contains an unknown `{{...}}`, which a marketer's edit can introduce.
@@ -204,7 +212,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 17. Supported segments and message format
 
-**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
+**Decision:** The supported conditions are city (one or several), added to cart in the last X days, purchased or not purchased in the last X days, number of purchases and total spend, combined with AND. A brief without an audience is accepted only if it clearly says everyone; otherwise the marketer is asked for an audience, without a retry. Claude must report explicitly that the brief targets everyone, and the backend rejects an empty rule without that report and retries. A condition that needs a period but has none ("has something in the cart") is reported as unsupported; no period is assumed. The number of purchases and the total spend count all purchases, so a period on them is unsupported too. Messages are written in the language of the brief; the interface and system notices are in English. The email body is plain text.
 
 **Why (audience):** An empty segment rule would mean sending to everyone. The backend cannot check that Claude judged "everyone" correctly, so the marketer sees "everyone" and the number of people before approving.
 
@@ -222,7 +230,7 @@ The text of a rejected answer is not shown. The marketer sees only the reason an
 
 ## 19. Currency
 
-**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira.
+**Decision:** Turkish lira only for now. The project owner may change this later. An amount in another currency is treated like an unsupported condition: the app stops and names it, and never converts it or reads it as lira. The backend finds it before the Claude call, because Claude would see only a token.
 
 **Alternative:** More than one currency. It would need a currency column, with existing amounts treated as lira.
 
