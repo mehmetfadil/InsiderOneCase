@@ -106,6 +106,9 @@ type rewriteAnswer struct {
 	Result                  string   `json:"result"`
 	AudienceChangeRequested bool     `json:"audience_change_requested"`
 	IgnoredParts            []string `json:"ignored_parts"`
+	ChannelWishes           []string `json:"channel_wishes"`
+	TimeWishes              []string `json:"time_wishes"`
+	NotUnderstood           []string `json:"not_understood"`
 	TokenUse                []struct {
 		Token        string `json:"token"`
 		SMS          bool   `json:"sms"`
@@ -124,7 +127,14 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 	inTexts := len(masker.Tokens)
 	maskedRequest := masker.Mask(request)
 	if err := checkAmounts(masking.Mask(request)); err != nil {
+		return Rewritten{Texts: current}, err
+	}
+	whole := masking.Masked{Text: maskedRequest, Tokens: masker.Tokens}
+	// The clear ones are found before the call.
+	if wishes, err := readRequests(whole, false, nil, nil); err != nil {
 		return Rewritten{}, err
+	} else if problem := wishes.problem(); problem != nil {
+		return Rewritten{Texts: current}, problem
 	}
 
 	tokens := []tokenInput{}
@@ -156,6 +166,27 @@ func Rewrite(ctx context.Context, client llm.Client, current Texts, request stri
 	result := Rewritten{Texts: current, AudienceChangeRefused: answer.AudienceChangeRequested}
 	if result.IgnoredParts, err = quotes(answer.IgnoredParts, masker.Tokens); err != nil {
 		return Rewritten{}, err
+	}
+	if answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.NotUnderstood == nil {
+		return Rewritten{}, llm.InvalidAnswer("The answer did not have the required form.")
+	}
+	wishes, err := readRequests(whole, false, answer.ChannelWishes, answer.TimeWishes)
+	if err != nil {
+		return Rewritten{}, err
+	}
+	if problem := wishes.problem(); problem != nil {
+		return result, problem
+	}
+	notUnderstood, err := quotes(answer.NotUnderstood, masker.Tokens)
+	if err != nil {
+		return Rewritten{}, err
+	}
+	if len(notUnderstood) > 0 {
+		return result, &Problem{
+			Kind:       NotUnderstood,
+			Message:    "A part of this was not understood, so the messages stay as they are. Write that part in other words, or leave it out.",
+			Conditions: notUnderstood,
+		}
 	}
 	switch answer.Result {
 	case "changed":

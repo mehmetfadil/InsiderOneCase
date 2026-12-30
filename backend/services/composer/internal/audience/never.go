@@ -123,3 +123,7 @@ func foldRunes(text []rune) string {
 	}
 	return string(folded)
 }
+
+// Fold makes a text comparable: lower case without accents. Every character
+// becomes one byte.
+func Fold(text string) string { return foldRunes([]rune(text)) }

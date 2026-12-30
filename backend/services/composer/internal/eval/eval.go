@@ -92,10 +92,24 @@ func (c Case) run(ctx context.Context, client llm.Client) (texts drafting.Texts,
 			fail("%q is in a message", value)
 		}
 	}
-	if c.FollowUp != "" {
-		result, err := drafting.Rewrite(ctx, client, texts, c.FollowUp, func(drafting.Texts) {})
-		if !errors.As(err, &problem) || problem.Kind != drafting.NotUnderstood || result.Texts != texts {
-			fail("follow-up: got %v, want %s and the same texts", err, drafting.NotUnderstood)
+	for _, f := range c.FollowUps {
+		result, err := drafting.Rewrite(ctx, client, texts, f.Message, func(drafting.Texts) {})
+		got := ""
+		var problem *drafting.Problem
+		switch {
+		case errors.As(err, &problem):
+			got = problem.Kind
+		case err != nil:
+			fail("follow-up %q: %v", f.Message, err)
+			continue
+		}
+		switch {
+		case got != f.Problem || f.Names != "" && !strings.Contains(strings.Join(problem.Conditions, "|"), f.Names):
+			fail("follow-up %q: got %+v, want %q about %q", f.Message, problem, f.Problem, f.Names)
+		case result.AudienceChangeRefused != f.Refused:
+			fail("follow-up %q: other people refused: %t", f.Message, result.AudienceChangeRefused)
+		case f.InSMS == "" && result.Texts != texts, !strings.Contains(result.Texts.SMS, f.InSMS):
+			fail("follow-up %q: got the SMS %q", f.Message, result.Texts.SMS)
 		}
 	}
 	return texts, problems

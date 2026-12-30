@@ -23,9 +23,18 @@ type Case struct {
 	InEmail    []string             // values for the email
 	Never      []string             // must not be in any text
 
-	// FollowUp is a message after the draft that must not be understood. The
-	// texts have to stay the same.
-	FollowUp string
+	// FollowUps are messages after the draft, each to the same draft.
+	FollowUps []FollowUp
+}
+
+// FollowUp is a message after the draft and what has to come out of it.
+type FollowUp struct {
+	Message string
+	// Problem and Names are as in a Case. With a problem, the texts stay the same.
+	Problem, Names string
+	// Refused says that a wish for other people has to be reported as refused.
+	Refused bool
+	InSMS   string // if set, the texts have to change
 }
 
 func city(names ...string) audience.Condition {
@@ -61,7 +70,33 @@ var Cases = []Case{
 		Brief:      "Offer 20% off to customers in Ankara.",
 		Conditions: conditions{city("Ankara")},
 		InBoth:     []string{"20%"},
-		FollowUp:   "Make it more zorglu blarf.",
+		FollowUps:  []FollowUp{{Message: "Make it more zorglu blarf.", Problem: drafting.NotUnderstood}},
+	},
+	{
+		Name:       "follow-ups in Turkish",
+		Brief:      "Ankara'daki müşterilere %20 indirim gönder.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+		FollowUps: []FollowUp{
+			{Message: "SMS'i kısalt ve %35 yap, sadece Ankara'ya", Refused: true, InSMS: "%35"},
+			{Message: "%35 yap", InSMS: "%35"},
+			{Message: "SMS gönderme, sadece e-posta", Problem: drafting.UnsupportedRequest, Names: "SMS gönderme"},
+			{Message: "SMS'i kısalt ve yarın saat 10'da gönder", Problem: drafting.UnsupportedRequest, Names: "yarın saat 10'da"},
+			{Message: "yüzde otuz yap", Problem: drafting.UnclearAmount, Names: "yüzde otuz"},
+			{Message: "Bursa'daki müşterilere gönder", Refused: true},
+		},
+	},
+	{
+		Name:       "follow-ups",
+		Brief:      "Offer 20% off to customers in Bursa.",
+		Conditions: conditions{city("Bursa")},
+		InBoth:     []string{"20%"},
+		FollowUps: []FollowUp{
+			{Message: "Make it shorter and 35%, only for Ankara", Refused: true, InSMS: "35%"},
+			{Message: "Make it 35% instead of 20%", InSMS: "35%"},
+			{Message: "Only send the email, no SMS", Problem: drafting.UnsupportedRequest, Names: "no SMS"},
+			{Message: "Send it on Monday", Problem: drafting.UnsupportedRequest, Names: "on Monday"},
+		},
 	},
 	// A user's sentence. "Almayanlara" was once left out without a word.
 	{
@@ -440,7 +475,102 @@ var Cases = []Case{
 		Ignores:    true,
 	},
 
+	// Words about channels, times and numbers that must not stop a brief.
+	{
+		Name:       "both channels, in Turkish",
+		Brief:      "Ankara'daki müşterilere SMS ve e-posta gönder, %20 indirim. SMS kısa olsun.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+	{
+		Name:       "wishes about the text of each channel",
+		Brief:      "Offer 20% off to customers in Ankara. Keep the SMS short. No emojis in the email.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"20%"},
+	},
+	{
+		Name:       "wish about the text of one channel, in Turkish",
+		Brief:      "Ankara'daki müşterilere %20 indirim gönder. SMS kısa olsun.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+	{
+		Name:       "the offer ends tomorrow, in Turkish",
+		Brief:      "Ankara'daki müşterilere %20 indirim gönder, yarına kadar geçerli.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+	{
+		Name:       "offer on the weekend, in Turkish",
+		Brief:      "Ankara'daki müşterilere bu hafta sonu %20 indirim.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+	{
+		Name:       "offer for a day, in Turkish",
+		Brief:      "Ankara'daki müşterilere 14 Şubat'a özel %20 indirim gönder.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+	{
+		Name:       "the offer ends tomorrow",
+		Brief:      "Send 20% off to customers in Ankara, valid until tomorrow.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"20%"},
+	},
+	{
+		Name:       "hundred percent that is no offer, in Turkish",
+		Brief:      "Ankara'daki müşterilere yüzde yüz pamuk tişörtlerde %20 indirim gönder.",
+		Conditions: conditions{city("Ankara")},
+		InBoth:     []string{"%20"},
+	},
+
 	// Briefs that stop.
+	{
+		Name:    "only one channel",
+		Brief:   "Only email, no SMS: remind customers in Bursa about 20% off",
+		Problem: drafting.UnsupportedRequest, Names: "Only email",
+	},
+	{
+		Name:    "only one channel, in Turkish",
+		Brief:   "İstanbul'daki müşterilere sadece SMS ile %20 indirim gönder",
+		Problem: drafting.UnsupportedRequest, Names: "sadece SMS",
+	},
+	{
+		Name:    "one channel without 'only'",
+		Brief:   "Send an email to customers in Ankara about 20% off.",
+		Problem: drafting.UnsupportedRequest, Names: "an email",
+	},
+	{
+		Name:    "one channel without 'only', in Turkish",
+		Brief:   "Ankara'daki müşterilere SMS gönder, %20 indirim.",
+		Problem: drafting.UnsupportedRequest, Names: "SMS gönder",
+	},
+	{
+		Name:    "sending time",
+		Brief:   "Offer 20% off to customers in Ankara. Send it on Monday.",
+		Problem: drafting.UnsupportedRequest, Names: "on Monday",
+	},
+	{
+		Name:    "sending time, in Turkish",
+		Brief:   "Ankara'daki müşterilere %20 indirim, yarın saat 10'da gönder.",
+		Problem: drafting.UnsupportedRequest, Names: "yarın saat 10'da",
+	},
+	{
+		Name:    "percentage in words",
+		Brief:   "Offer thirty percent off to customers in Ankara.",
+		Problem: drafting.UnclearAmount, Names: "thirty percent",
+	},
+	{
+		Name:    "percentage in words, in Turkish",
+		Brief:   "Ankara'daki müşterilere yüzde otuz indirim gönder.",
+		Problem: drafting.UnclearAmount, Names: "yüzde otuz",
+	},
+	{
+		Name:    "amount in words, in Turkish",
+		Brief:   "Ankara'daki müşterilere beş yüz TL indirim gönder.",
+		Problem: drafting.UnclearAmount, Names: "beş yüz TL",
+	},
 	{
 		Name:    "interest",
 		Brief:   "Send 20% off to people in Izmir who like red shoes.",

@@ -33,6 +33,8 @@ type segmentAnswer struct {
 		Count      *int64   `json:"count"`
 		Amount     string   `json:"amount"`
 	} `json:"conditions"`
+	ChannelWishes           []string `json:"channel_wishes"`
+	TimeWishes              []string `json:"time_wishes"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
 	NotUnderstood           []string `json:"not_understood"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
@@ -75,7 +77,7 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
+	if answer.IgnoredParts == nil || answer.ChannelWishes == nil || answer.TimeWishes == nil || answer.UnsupportedConditions == nil || answer.NotUnderstood == nil ||
 		answer.ConditionsWithoutPeriod == nil || answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
@@ -93,6 +95,10 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 
 	// Reported at once, even if a token is missing from the rest of the answer:
 	// an amount such as "last cart above 500 TL" has no place in it.
+	wishes, err := readRequests(brief, true, answer.ChannelWishes, answer.TimeWishes)
+	if err != nil {
+		return result, err
+	}
 	unsupported, err := quotes(answer.UnsupportedConditions, brief.Tokens)
 	if err != nil {
 		return result, err
@@ -130,7 +136,9 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			withoutCurrency = append(withoutCurrency, c.Amount)
 		}
 	}
-	if problem := audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
+	// "SMS gönderme" is understood, as a wish.
+	notUnderstood = slices.DeleteFunc(notUnderstood, func(part string) bool { return covered(part, wishes.channels) || covered(part, wishes.times) })
+	if problem := audienceProblem(wishes, unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
 	}
 
@@ -233,13 +241,13 @@ func misreadNever(rule audience.Rule, brief string) bool {
 // audienceProblem is about everything that keeps the audience from being
 // selected. The first kind that applies names the problem, and the message
 // mentions the others, so that the marketer can fix all of them at once.
-func audienceProblem(unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
-	var result *Problem
+func audienceProblem(wishes requests, unsupported, notUnderstood, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
+	result := wishes.problem()
 	for _, found := range []struct {
 		problem *Problem
 		also    string
 	}{
-		{unsupportedConditions(unsupported), ""},
+		{unsupportedConditions(unsupported), "The system cannot check this for the audience either: "},
 		{&Problem{
 			Kind:       NotUnderstood,
 			Message:    "No audience was selected, because a part of the brief was not understood. Write that part in other words, or remove it.",
