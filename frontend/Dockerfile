@@ -1,9 +1,15 @@
 # Build context: frontend/
-FROM node:24.24.0-alpine3.25 AS build
+FROM node:24.24.0-alpine3.25 AS source
 WORKDIR /src
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 COPY . .
+
+# Used by "make test".
+FROM source AS test
+CMD ["sh", "-c", "npm run lint && npm run typecheck && npm test"]
+
+FROM source AS build
 # Set to true only for a demo without the backend.
 ARG VITE_MOCK_API=false
 RUN npm run build
