@@ -15,9 +15,6 @@ const (
 	// Far above the limits of the channels, so that a text that is too long can
 	// be saved and corrected.
 	maxText = 20_000
-	// Every character that Unicode treats as the end of a line. An email subject
-	// is a header and must not have one.
-	lineBreaks = "\n\r\v\f\u0085\u2028\u2029"
 )
 
 // actionError is a refused action, with its answer for the interface.
@@ -166,7 +163,7 @@ func (a actions) saveContent(ctx context.Context, id, version int64, texts draft
 			return nil, err
 		}
 	}
-	if strings.ContainsAny(texts.EmailSubject, lineBreaks) {
+	if strings.ContainsAny(texts.EmailSubject, drafting.LineBreaks) {
 		return nil, invalidRequest("The email subject must be a single line.")
 	}
 	// Checked before the lock is taken. The version guarantees that the draft

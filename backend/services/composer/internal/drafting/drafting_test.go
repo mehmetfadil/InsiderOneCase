@@ -329,6 +329,7 @@ func TestWrite(t *testing.T) {
 		{"invented coupon", sms(good.SMS + " code WELCOME"), "invalid"},
 		{"empty subject", subject(" "), "invalid"},
 		{"two lines in the subject", subject("a\nb"), "invalid"},
+		{"line separator in the subject", subject("a\u2028b"), "invalid"},
 		{"SMS over the limit", sms(good.SMS + strings.Repeat("x", 130)), "invalid"},
 		{"subject over the limit", subject(strings.Repeat("ş", 81)), "invalid"},
 		{"subject at the limit", subject(strings.Repeat("ş", 80)), "ok"},

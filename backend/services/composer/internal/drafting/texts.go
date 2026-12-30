@@ -22,6 +22,10 @@ const (
 	maxBody           = 5000
 )
 
+// LineBreaks is every character that Unicode treats as the end of a line. An
+// email subject is a header and must not have one.
+const LineBreaks = "\n\r\v\f\u0085\u2028\u2029"
+
 // need says whether a text has to contain a token.
 type need string
 
@@ -234,7 +238,7 @@ func checkTexts(t Texts, rules []tokenNeed, source string) error {
 			return llm.InvalidAnswer("The " + field.name + " " + reason + ".")
 		}
 	}
-	if strings.ContainsAny(t.EmailSubject, "\r\n") {
+	if strings.ContainsAny(t.EmailSubject, LineBreaks) {
 		return llm.InvalidAnswer("The email subject had more than one line.")
 	}
 	return nil

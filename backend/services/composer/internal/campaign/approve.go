@@ -75,7 +75,7 @@ func (a actions) tryApprove(ctx context.Context, id, version int64) (c *Campaign
 		if err := checkVariables(texts); err != nil {
 			return err
 		}
-		if strings.ContainsAny(texts.EmailSubject, lineBreaks) {
+		if strings.ContainsAny(texts.EmailSubject, drafting.LineBreaks) {
 			return blocked("The email subject has a line break. Remove it.")
 		}
 
