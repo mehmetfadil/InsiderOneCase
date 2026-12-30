@@ -140,7 +140,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
 - A person who has consented is skipped if their consent record arrives after the last check.
 - If the outcome of an attempt is unknown, the message may have arrived although it is shown as `failed` or `skipped`.
-- After a network stall, requests can arrive together: the provider may briefly see 101 messages of a channel in one second, although fewer were sent.
+- After a network stall, requests can arrive together: the provider may briefly see slightly more than 100 messages of a channel in one second, although fewer were sent.
 - A slow database lowers sending throughput.
 - Events that `delivery` cannot process go to the `delivery.consents.dead` or `delivery.messages.dead` queue and are not reprocessed.
 - Published outbox rows are not deleted.
