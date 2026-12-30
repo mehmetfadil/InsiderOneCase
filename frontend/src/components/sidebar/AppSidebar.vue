@@ -1,12 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
+import { allTotals } from '../../domain/stats'
 import { useCampaignStore } from '../../stores/campaigns'
+import { useStatsStore } from '../../stores/stats'
 import AppIcon from '../ui/AppIcon.vue'
+import CampaignCounts from './CampaignCounts.vue'
 import CampaignItem from './CampaignItem.vue'
 
 defineProps<{ expanded: boolean }>()
 defineEmits<{ toggle: []; newCampaign: [] }>()
 
 const store = useCampaignStore()
+const stats = useStatsStore()
+
+const totals = computed(() => store.summaries && allTotals(store.summaries, stats.byCampaign))
 </script>
 
 <template>
@@ -29,6 +37,11 @@ const store = useCampaignStore()
       <span class="plus"><AppIcon name="plus" :size="16" /></span>
       <span :class="{ 'visually-hidden': !expanded }">New campaign</span>
     </button>
+
+    <section v-if="expanded" class="totals" aria-labelledby="all-campaigns">
+      <h2 id="all-campaigns">All campaigns</h2>
+      <CampaignCounts :totals="totals" />
+    </section>
 
     <div v-if="expanded" class="list">
       <h2>Campaigns</h2>
@@ -112,10 +125,21 @@ const store = useCampaignStore()
   color: var(--on-accent);
 }
 
+.totals {
+  flex: none;
+  margin: 0 7px;
+  padding: 0 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.totals h2 {
+  padding: 0 0 4px;
+}
+
 .list {
   flex: 1;
   min-height: 0;
-  padding: 0 7px 16px;
+  padding: 10px 7px 16px;
   overflow-y: auto;
 }
 
