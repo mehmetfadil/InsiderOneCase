@@ -170,3 +170,22 @@ func TestMockGivesEachActionItsPeriod(t *testing.T) {
 		t.Errorf("got %+v", answer)
 	}
 }
+
+// A follow-up that the mock does not understand must not change anything.
+func TestMockRewrite(t *testing.T) {
+	texts := mockTexts{SMS: "Hi, 20% off", EmailSubject: "For you", EmailBody: "20% off"}
+	for request, want := range map[string]string{
+		"Make the SMS shorter":     "changed",
+		"SMS'i kısalt":             "changed",
+		"Send it to everyone":      "unchanged",
+		"What is the weather?":     "unrelated",
+		"Make it friendlier":       "not_understood",
+		"Daha samimi olsun":        "not_understood",
+		"Write a new subject line": "not_understood",
+	} {
+		got := mockRewrite(mockInput{Request: request, mockTexts: texts})
+		if got.Result != want || (want != "changed" && got.mockTexts != texts) {
+			t.Errorf("%q: got %+v, want %s", request, got, want)
+		}
+	}
+}

@@ -51,6 +51,46 @@ A later `docker compose up` without `--scale` goes back to 2.
 
 The RabbitMQ management UI is at http://127.0.0.1:15672 (port: `RABBITMQ_UI_PORT`). The default user and password are both `campaign`.
 
+### Set up with an AI agent
+
+To have an AI coding agent do the setup, paste this prompt into it:
+
+```text
+Set up the Smart Campaign Composer on this machine, test it, start it and present it to me.
+
+Rules: do not install anything, do not change the code, do not commit or push, do not
+create a .env file, do not ask for or print API keys, and never stop programs or
+containers that are not part of this project.
+
+1. Check that Git, Docker and Docker Compose are installed and that Docker is running.
+   If something is missing, stop and tell me what.
+2. If the current folder is not already this repository, clone
+   https://github.com/mehmetfadil/InsiderOneCase.git and go into it. Read README.md and
+   CLAUDE.md.
+3. Run the tests with "make test". They can take several minutes. Without make, run these
+   one after the other, and the last one also if a test fails:
+     docker compose -f docker-compose.test.yml run --build --rm frontend-tests
+     docker compose -f docker-compose.test.yml run --rm tests
+     docker compose -f docker-compose.test.yml down -v
+   Report failures as they are. Do not change anything to make a test pass.
+4. Start the app with "docker compose up --build -d". If a host port is taken, choose a
+   free one with FRONTEND_PORT, COMPOSER_PORT, TRACKING_PORT or RABBITMQ_UI_PORT (see
+   .env.example), set as environment variables of that command, and run it again.
+   Wait until "docker compose ps -a" shows every service as healthy. The "-migrate" and
+   "-seed" containers end with "Exited (0)", which is normal. Then check that the page
+   answers on http://127.0.0.1:8080, or on the port you chose.
+5. Tell me:
+   - the result of the tests
+   - the address of the page
+   - that without an API key a mock LLM writes the drafts, not Claude
+   - this brief to try: "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan
+     İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+     On a new installation it finds 308 people and writes an SMS and an email with the 30%
+     discount. Nothing is sent before I approve, and then only to the mock provider.
+   - how to stop it: "docker compose down". Adding "-v" also deletes all data; do that
+     only if I ask for it.
+```
+
 ### Trying the whole flow
 
 1. Open http://127.0.0.1:8080 (port: `FRONTEND_PORT`).
@@ -216,7 +256,7 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 ## Drafts
 
 - **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID, card and bank account (IBAN) numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
-- **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts.
+- **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts. If it is not understood, nothing changes and the page asks for other words.
 - **Checks.** An answer is rejected if, for example, it leaves out a discount, attaches a suffix to a value, invents a number or link, is too long, or does not say clearly who gets the campaign.
 - **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without an exact period (the marketer is told to add one), a number of purchases or a total without "at least", "exactly" or another comparison, an audience amount without a currency, an unsupported condition, a part of the audience that was not understood (the words are named), an amount in another currency (found before Claude is called; only Turkish lira is supported), an amount with another number directly next to it, such as "1234 500 TL", or one that can be read in two ways, such as "0,500 TL" (also found before the call), or no campaign at all.
 - **Retries.** An invalid answer or an API that cannot be reached gets up to 5 retries, after 1 s, 10 s, 1 min, 5 min and 10 min, or later if the API asks for it. The audience and the texts each have their own 5 retries. A refusal or a rejected request, such as a wrong key, is shown at once.
@@ -310,6 +350,8 @@ An approved campaign without a result is not in the list, because `tracking` lea
 docker compose exec --index 1 delivery /delivery healthcheck /metrics
 ```
 
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front, because it rewrites arguments that start with `/`.
+
 | Service | Metric | Meaning |
 | --- | --- | --- |
 | tracking | `tracking_messages{channel,status,reason}` | sent, failed and skipped messages of all campaigns |
@@ -328,6 +370,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - An approval that takes longer than 12 s fails. With 100,000 users it took up to 5.4 s, but longer texts, more users or a slower machine can exceed the limit.
 - The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
 - The mock LLM knows only common phrases and 14 cities. It names another city as unsupported if it can recognize it as one: next to a known city, after "in" or "from", or with a suffix such as "'teki". It accounts for every word of the audience and stops at those it does not know, so it also stops at some briefs that a person would understand: typing errors ("almyanlara"), products it does not know next to a condition, or a period that can belong to the audience or the offer ("almayanlara 30 gün %20 indirim"). In a part that is clearly about the offer or the style of the messages, unknown words are not reported.
+- In a follow-up, the mock LLM understands only a shorter SMS and a new value, such as "make it 25%". At anything else it stops and asks for other words. If a message asks for one of these and something else too, the rest is not done and not reported.
 - Values are found by rules. These can be missed; they then reach Claude and are not checked:
   - person names, postal addresses, coupon codes in lower case without quotes
   - amounts and percentages in words ("beş yüz TL", "yüzde otuz"), amounts in kuruş, and "500 (beş yüz) TL"

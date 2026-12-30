@@ -388,6 +388,11 @@ func TestFollowUp(t *testing.T) {
 	if problem := c.last().Problem; problem == nil || problem.Kind != drafting.UnsupportedCurrency || c.CurrentDraft().ID != 2 {
 		t.Errorf("other currency: %+v", problem)
 	}
+
+	c = f.settled(f.must(f.sendMessage(ctx, c.ID, c.Version, "Make it friendlier")).ID)
+	if problem := c.last().Problem; problem == nil || problem.Kind != drafting.NotUnderstood || c.CurrentDraft().ID != 2 || c.Status != Draft {
+		t.Errorf("not understood: %+v", problem)
+	}
 }
 
 func TestCancelDuringTheCall(t *testing.T) {

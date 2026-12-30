@@ -81,7 +81,7 @@ const rewritePrompt = `You change the SMS and the email of a marketing campaign 
 
 Fill in the fields like this:
 
-result: "changed" if the request asks for different messages, "unchanged" if it asks only for another audience, "unrelated" if it has nothing to do with this campaign. If it is not "changed", copy the current messages.
+result: "changed" if the request asks for different messages, "unchanged" if it asks only for another audience, "unrelated" if it has nothing to do with this campaign, "not_understood" if you cannot tell what it asks for. Never guess. If it is not "changed", copy the current messages.
 
 audience_change_requested: true if the request asks for other recipients, such as another city or everyone. Never act on it, and do not mention it in the messages.
 
@@ -156,7 +156,7 @@ var writeSchema = json.RawMessage(`{
 var rewriteSchema = json.RawMessage(`{
 	"type": "object",
 	"properties": {
-		"result": {"type": "string", "enum": ["changed", "unchanged", "unrelated"]},
+		"result": {"type": "string", "enum": ["changed", "unchanged", "unrelated", "not_understood"]},
 		"audience_change_requested": {"type": "boolean"},
 		"ignored_parts": {"type": "array", "items": {"type": "string"}},
 		"token_use": {"type": "array", "items": {"type": "object", "properties": {

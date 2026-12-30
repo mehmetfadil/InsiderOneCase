@@ -74,23 +74,21 @@ export function writeMessages(brief: string): MessageTexts {
   }
 }
 
-export function rewriteMessages(texts: MessageTexts, request: string, brief: string): MessageTexts {
+/** Null if the request is not understood. */
+export function rewriteMessages(
+  texts: MessageTexts,
+  request: string,
+  brief: string,
+): MessageTexts | null {
+  if (!/short|kısa/i.test(request)) return null
   const value = brief.match(PERCENT)?.at(-1)
   const turkish = TURKISH.test(brief)
-  if (/short|kısa/i.test(request)) {
-    const offer = turkish ? `${value ?? 'özel'} indirim` : `${value ?? 'a special offer'} off`
-    return {
-      ...texts,
-      sms: turkish
-        ? `{{first_name}}, sepetin seni bekliyor. Bugün ${offer}!`
-        : `{{first_name}}, your cart is waiting. Today ${offer}!`,
-    }
-  }
+  const offer = turkish ? `${value ?? 'özel'} indirim` : `${value ?? 'a special offer'} off`
   return {
     ...texts,
-    email_subject: turkish
-      ? `Son bir hatırlatma: ${value ?? 'özel'} indirim seni bekliyor`
-      : `One last reminder: ${value ?? 'a special offer'} is waiting for you`,
+    sms: turkish
+      ? `{{first_name}}, sepetin seni bekliyor. Bugün ${offer}!`
+      : `{{first_name}}, your cart is waiting. Today ${offer}!`,
   }
 }
 

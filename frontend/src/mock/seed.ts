@@ -96,7 +96,7 @@ export function seedCampaigns(): Campaign[] {
   const everyone = 'Tell everyone that our summer sale starts on Friday with 40% off.'
   const followedUp = readyTurn(1, CART_BRIEF)
   const shorter = {
-    ...rewriteMessages(followedUp.content!, 'shorter', CART_BRIEF),
+    ...rewriteMessages(followedUp.content!, 'shorter', CART_BRIEF)!,
     edited: false,
   }
 

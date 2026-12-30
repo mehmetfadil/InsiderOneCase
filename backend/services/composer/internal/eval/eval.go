@@ -92,6 +92,12 @@ func (c Case) run(ctx context.Context, client llm.Client) (texts drafting.Texts,
 			fail("%q is in a message", value)
 		}
 	}
+	if c.FollowUp != "" {
+		result, err := drafting.Rewrite(ctx, client, texts, c.FollowUp, func(drafting.Texts) {})
+		if !errors.As(err, &problem) || problem.Kind != drafting.NotUnderstood || result.Texts != texts {
+			fail("follow-up: got %v, want %s and the same texts", err, drafting.NotUnderstood)
+		}
+	}
 	return texts, problems
 }
 
