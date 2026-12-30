@@ -11,7 +11,7 @@ The whole campaign flow works end to end, from the brief to the live results, in
 - `delivery` sends the messages to the mock provider, with a shared rate limit, retries and consent checks
 - `tracking` counts the results, and the page shows them live
 
-The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API. See the [known limitations](#known-limitations). The design decisions are in [`DECISIONS.md`](DECISIONS.md).
+The app has not been tried with the real Claude API yet. The eval set was run with DeepSeek, see [Eval set](#eval-set) and the [known limitations](#known-limitations). The design decisions are in [`DECISIONS.md`](DECISIONS.md).
 
 ## Prerequisites
 
@@ -220,6 +220,10 @@ docker compose run --rm --build --no-deps composer eval
 
 It prints each case with its SMS and subject, and exits non-zero if a case fails. A single run says little about a rare mistake.
 
+The set was run once with a real model, but **not with Claude**: `deepseek-v4.1-flash`, through an Anthropic-compatible endpoint and the same Claude client code. 102 of 103 cases passed, and so did the 9 cases added later. The raw output is in [`docs/deepseek-eval-output.txt`](docs/deepseek-eval-output.txt).
+
+The failed case is "Send a 10% off coupon this weekend." It has no audience and asks for a sending time. The brief was stopped, but for the sending time instead of the missing audience. The expected answer was not changed.
+
 ## Configuration
 
 `.env` is optional. To override a default, copy `.env.example` to `.env` and edit it: host ports, the development credentials and the settings below.
@@ -376,7 +380,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 
 ### Claude and the mock LLM
 
-- The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
+- The app has not been tried with the real Claude API yet, only with the mock LLM, a simulated API and, for the eval set, DeepSeek. Claude may answer differently.
 - The mock LLM fills in simple fixed texts. It does not follow wishes about the tone, language or content of the messages, and does not say so.
 - The mock LLM knows only common phrases and 14 cities. It names another city as unsupported if it can recognize it as one: next to a known city, after "in" or "from", or with a suffix such as "'teki". It accounts for every word of the audience and stops at those it does not know, so it also stops at some briefs that a person would understand: typing errors ("almyanlara"), products it does not know next to a condition, or a period that can belong to the audience or the offer ("almayanlara 30 gün %20 indirim"). In a part that is clearly about the offer or the style of the messages, unknown words are not reported.
 - In a follow-up, the mock LLM understands only a shorter SMS, a new value, such as "make it 25%", and a wish for other people, which it refuses. If there is anything else in the message, it changes nothing and asks for other words. A new value replaces the old one in the SMS and the email.
