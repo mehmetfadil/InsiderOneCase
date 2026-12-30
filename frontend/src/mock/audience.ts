@@ -10,12 +10,15 @@ export type Audience =
 const FOREIGN_AMOUNT = /[$€£]\s?\d+|\d+\s?(?:[$€£]|usd|eur|dollars?|euros?|dolar)/gi
 /** "1234 500 TL" or "iki bin 500 TL", but not "2 500 TL" or "2 bin 500 TL". */
 const UNCLEAR_AMOUNT = /(?:\d{4,}|(?<!\d\s?)\bbin)\s\d+\s?(?:tl|lira)/gi
-const PERIOD = /(?:last|past|son)\s+(\d+)\s*(?:gün|day)/i
+/** Also without "last" or "son", but not a period of the offer. */
+const PERIOD = /(?<!valid (?:for )?)\b(\d+)\s*(?:gün|days?)(?!\S*\s+(?:geçerli|iade|önce|ago))/i
+/** One example of words that the demo does not understand. */
+const NOT_UNDERSTOOD = /\bloyal\b|\bsadık\b/gi
 const CART = /(?:something|items) in (?:the|their) cart|full cart|\bcart\b|sepet\p{L}*/iu
 const NEVER_PURCHASED = /never bought(?: anything)?|hiç alışveriş yapmayan/i
 const PURCHASED_BEFORE = /\bbought before\b|daha önce alışveriş yapan/i
 const NOT_PURCHASED =
-  /alışveriş yapmayan|satın almayan|(?:not|never) bought(?: anything)?|no purchase|without buying/i
+  /alışveriş yapmayan|(?:satın )?alma(?:yan|mış|dı)|(?:not|never|didn'?t) (?:bought|buy)(?: anything)?|no purchase|without buying/i
 const PURCHASED = /\bbought(?: something)?\b|satın alan/i
 const PURCHASE_COUNT =
   /(\d+)(?:'\S+ (?:fazla|az))?(?: or (?:more|fewer))? (?:purchases?|orders?|alışveriş|sipariş)/i
@@ -51,6 +54,15 @@ export function readAudience(brief: string): Audience {
       'unsupported_condition',
       'The audience was not selected, because it needs something the system cannot check.',
       ['people who like red shoes'],
+    )
+  }
+
+  const notUnderstood = brief.match(NOT_UNDERSTOOD)
+  if (notUnderstood) {
+    return stop(
+      'not_understood',
+      'No audience was selected, because a part of the brief was not understood. Write that part in other words, or remove it.',
+      notUnderstood,
     )
   }
 

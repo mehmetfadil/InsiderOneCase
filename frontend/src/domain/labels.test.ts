@@ -52,6 +52,11 @@ it('does not call an unclear amount unsupported', () => {
   expect(problemPrefix('unsupported_currency')).toBe('Not supported')
 })
 
+it('asks about words that were not understood without calling them unsupported', () => {
+  expect(PROBLEM_TITLES.not_understood).toBe('Part of the brief was not understood')
+  expect(problemPrefix('not_understood')).toBe('You wrote')
+})
+
 it('has a text for every reason of the delivery service', () => {
   for (const reason of [
     'retries_exhausted',

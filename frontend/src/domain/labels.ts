@@ -84,6 +84,7 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 export const PROBLEM_TITLES: Record<ProblemKind, string> = {
   unsupported_brief: 'This is not a campaign brief',
   unsupported_condition: 'This audience cannot be selected',
+  not_understood: 'Part of the brief was not understood',
   unsupported_currency: 'An amount is in another currency',
   unclear_amount: 'An amount is not clear',
   missing_audience: 'Who should get this campaign?',

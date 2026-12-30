@@ -149,6 +149,8 @@ export interface RetryInfo {
 export type ProblemKind =
   | 'unsupported_brief'
   | 'unsupported_condition'
+  /** A part of the audience that was not understood. The marketer writes it differently. */
+  | 'not_understood'
   /** An amount in another currency than Turkish lira. */
   | 'unsupported_currency'
   /** An amount can be read in two ways, as "1234 500 TL" or "0,500 TL". Also for a follow-up. */

@@ -14,6 +14,8 @@ it.each<[string, ProblemKind, string[]]>([
   ['10% off for customers who spent over $500', 'unsupported_currency', ['$500']],
   ['10% off for customers who spent over 1234 500 TL', 'unclear_amount', ['1234 500 TL']],
   ['iki bin 500 TL üzeri harcayanlara %10 indirim', 'unclear_amount', ['bin 500 TL']],
+  ['10% off for our loyal customers', 'not_understood', ['loyal']],
+  ['Sepete ürün ekleyip almayanlara %10 indirim, 3 gün geçerli', 'missing_period', ['Sepete', 'almayan']],
   ['10% off for our customers', 'missing_audience', []],
 ])('assumes nothing in "%s"', (brief, kind, conditions) => {
   expect(readAudience(brief).problem).toMatchObject({ kind, conditions, can_retry: false })
@@ -53,6 +55,15 @@ it.each([
 
 it('reads the period of the sample brief for both conditions', () => {
   expect(readAudience(CART_BRIEF).conditions).toEqual([
+    { type: 'city', cities: ['İstanbul'] },
+    { type: 'added_to_cart', days: 30 },
+    { type: 'not_purchased', days: 30 },
+  ])
+})
+
+it.each(['son 30 gün için', '30 gün için'])('reads a period at the end: "%s"', (period) => {
+  const brief = `%30 indirim yapmak istiyorum istanbulda yaşayan ve sepete ürün ekleyip almayanlara ${period}`
+  expect(readAudience(brief).conditions).toEqual([
     { type: 'city', cities: ['İstanbul'] },
     { type: 'added_to_cart', days: 30 },
     { type: 'not_purchased', days: 30 },

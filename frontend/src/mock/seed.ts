@@ -20,6 +20,10 @@ export const DEMO_BRIEFS = [
     label: 'Missing period',
     brief: 'Offer 10% off to people in Bursa with something in their cart.',
   },
+  {
+    label: 'Words that are not understood',
+    brief: 'Offer 10% off to our loyal customers in Bursa.',
+  },
   { label: 'Unrelated request', brief: 'What will the weather be like tomorrow?' },
   {
     label: 'Answer that needs retries',
