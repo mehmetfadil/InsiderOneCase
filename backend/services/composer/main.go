@@ -101,7 +101,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
-	broker.Go("outbox publisher", outbox.Publisher(db, events.ComposerExchange))
+	broker.Go("consent publisher", outbox.Publisher(db, events.ComposerExchange, events.ConsentChangedKey))
+	broker.Go("message publisher", outbox.Publisher(db, events.ComposerExchange, events.MessageApprovedKey))
 
 	// The mock is used only without a key, never when the API fails.
 	var client llm.Client = llm.Mock{WordDelay: 20 * time.Millisecond}

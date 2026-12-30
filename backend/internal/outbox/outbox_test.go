@@ -3,6 +3,7 @@ package outbox_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func startPublisher(t *testing.T, db *pgxpool.Pool, rabbitMQURL string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(broker.Close)
-	broker.Go("publisher", outbox.Publisher(db, events.ComposerExchange))
+	broker.Go("publisher", outbox.Publisher(db, events.ComposerExchange, key))
 }
 
 func subscribe(t *testing.T, rabbitMQURL, routingKey string) <-chan amqp.Delivery {
@@ -113,19 +114,30 @@ func TestCrashBeforeMarkingOnlyRepeatsTheEvent(t *testing.T) {
 
 func TestEventWaitsUntilAQueueExists(t *testing.T) {
 	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
-	messages := subscribe(t, rabbitMQURL, "with.queue")
-	save(t, db, "without.queue", 1)
-	save(t, db, "with.queue", 1)
-	startPublisher(t, db, rabbitMQURL)
-
-	// Both are in the same batch, so once one is marked the other was tried too.
-	receive(t, messages)
-	testenv.Eventually(t, "routable event marked", func() bool { return testenv.Count(t, db, unpublished) <= 1 })
+	save(t, db, key, 1)
+	publish := outbox.Publisher(db, events.ComposerExchange, key)
+	if err := publish(context.Background(), testenv.Channel(t, rabbitMQURL)); err == nil {
+		t.Fatal("the publisher did not report the event that no queue received")
+	}
 	if n := testenv.Count(t, db, unpublished); n != 1 {
 		t.Fatal("an event that no queue received was marked as published")
 	}
 
-	receive(t, subscribe(t, rabbitMQURL, "without.queue"))
+	messages := subscribe(t, rabbitMQURL, key)
+	startPublisher(t, db, rabbitMQURL)
+	receive(t, messages)
+}
+
+// Consent changes must not wait behind the messages of a big campaign. Here the
+// other events cannot be published at all.
+func TestEventsOfOneKindDoNotHoldUpAnother(t *testing.T) {
+	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
+	messages := subscribe(t, rabbitMQURL, key)
+	save(t, db, "without.queue", 1000)
+	save(t, db, key, 1)
+	startPublisher(t, db, rabbitMQURL)
+	receive(t, messages)
+	testenv.Eventually(t, "only the other events are left", func() bool { return testenv.Count(t, db, unpublished) == 1000 })
 }
 
 func TestEventRejectedByAFullQueueIsPublishedLater(t *testing.T) {
@@ -195,5 +207,23 @@ func TestRolledBackEventIsNotSaved(t *testing.T) {
 	}
 	if n := testenv.Count(t, db, `SELECT count(*) FROM outbox`); n != 0 {
 		t.Errorf("%d events saved, want 0", n)
+	}
+}
+
+func TestAddAll(t *testing.T) {
+	db := testenv.Database(t, migrations.FS)
+	list := []events.ConsentChanged{{UserID: 1}, {UserID: 2}, {UserID: 3}}
+	err := pgx.BeginFunc(context.Background(), db, func(tx pgx.Tx) error {
+		n, err := outbox.AddAll(context.Background(), tx, key, slices.Values(list))
+		if n != 3 {
+			t.Errorf("%d events reported, want 3", n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := testenv.Count(t, db, `SELECT count(*) FROM outbox WHERE routing_key = $1 AND (payload->>'user_id')::bigint = id AND published_at IS NULL`, key); n != 3 {
+		t.Errorf("%d correct events saved, want 3", n)
 	}
 }

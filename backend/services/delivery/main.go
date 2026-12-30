@@ -60,7 +60,7 @@ func run(ctx context.Context) error {
 	defer broker.Close()
 	broker.Go("consent consumer", consent.Consumer(db))
 	broker.Go("message consumer", sending.Consumer(db))
-	broker.Go("outbox publisher", outbox.Publisher(db, events.DeliveryExchange))
+	broker.Go("outbox publisher", outbox.Publisher(db, events.DeliveryExchange, events.MessageStatusKey))
 
 	// Stops before broker is closed, also when the HTTP server fails.
 	ctx, stop := context.WithCancel(ctx)
