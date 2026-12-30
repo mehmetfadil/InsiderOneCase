@@ -10,6 +10,8 @@ export type Audience =
 const FOREIGN_AMOUNT = /[$€£]\s?\d+|\d+\s?(?:[$€£]|usd|eur|dollars?|euros?|dolar)/gi
 const PERIOD = /(?:last|past|son)\s+(\d+)\s*(?:gün|day)/i
 const CART = /(?:something|items) in (?:the|their) cart|full cart|\bcart\b|sepet\p{L}*/iu
+const NEVER_PURCHASED = /never bought(?: anything)?|hiç alışveriş yapmayan/i
+const PURCHASED_BEFORE = /\bbought before\b|daha önce alışveriş yapan/i
 const NOT_PURCHASED =
   /alışveriş yapmayan|satın almayan|(?:not|never) bought(?: anything)?|no purchase|without buying/i
 const PURCHASED = /\bbought(?: something)?\b|satın alan/i
@@ -53,12 +55,17 @@ export function readAudience(brief: string): Audience {
     else withoutPeriod.push(quote)
   }
   addPeriod('added_to_cart', CART)
-  if (NOT_PURCHASED.test(brief)) addPeriod('not_purchased', NOT_PURCHASED)
+  // Over all time, so these two need no period.
+  if (!days && NEVER_PURCHASED.test(brief)) {
+    conditions.push({ type: 'purchase_count', comparison: 'exactly', count: 0 })
+  } else if (!days && PURCHASED_BEFORE.test(brief)) {
+    conditions.push({ type: 'purchase_count', comparison: 'at_least', count: 1 })
+  } else if (NOT_PURCHASED.test(brief)) addPeriod('not_purchased', NOT_PURCHASED)
   else addPeriod('purchased', PURCHASED)
   if (withoutPeriod.length > 0) {
     return stop(
       'missing_period',
-      'The brief does not say for which period. Add one to it, for example "in the last 30 days".',
+      'The brief does not give an exact period. Write one, for example "in the last 30 days".',
       withoutPeriod,
     )
   }
@@ -67,7 +74,7 @@ export function readAudience(brief: string): Audience {
   if (spend && !spend[2]) {
     return stop(
       'missing_currency',
-      'The brief gives an amount without a currency. Add it, for example "500 TL".',
+      'The brief gives an amount for the audience without a currency. Write it in Turkish lira, for example "500 TL".',
       [spend[0]],
     )
   }
@@ -84,7 +91,7 @@ export function readAudience(brief: string): Audience {
   if (withoutComparison.length > 0) {
     return stop(
       'missing_comparison',
-      'The brief does not say how to compare a number. Write, for example, "at least 3" or "exactly 3".',
+      'The brief gives a number but does not say how to compare it. Write "at least" or "exactly" before it, whichever you mean.',
       withoutComparison,
     )
   }

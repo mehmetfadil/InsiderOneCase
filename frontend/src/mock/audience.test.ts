@@ -7,7 +7,7 @@ import { CART_BRIEF, DEMO_BRIEFS } from './seed'
 it.each<[string, ProblemKind, string[]]>([
   ['10% off for people with something in their cart.', 'missing_period', ['something in their cart']],
   ['Sepetinde ürün olan Ankara müşterilerine %10 indirim', 'missing_period', ['Sepetinde']],
-  ['10% off for people who never bought anything', 'missing_period', ['never bought anything']],
+  ['10% off for people who bought something', 'missing_period', ['bought something']],
   ['10% off for customers with 3 purchases', 'missing_comparison', ['3 purchases']],
   ['10% off for customers who spent 500 TL', 'missing_comparison', ['spent 500 TL']],
   ['10% off for customers who spent over 500', 'missing_currency', ['spent over 500']],
@@ -37,6 +37,15 @@ it.each([
 ])('tells the comparison of the amount in "%s"', (text, comparison) => {
   expect(readAudience(`10% off for people ${text}`).conditions).toEqual([
     { type: 'total_spend', comparison, amount_minor: 50_000 },
+  ])
+})
+
+it.each([
+  ['who never bought anything', 'exactly', 0],
+  ['who bought before', 'at_least', 1],
+])('needs no period for people "%s"', (text, comparison, count) => {
+  expect(readAudience(`10% off for people ${text}`).conditions).toEqual([
+    { type: 'purchase_count', comparison, count },
   ])
 })
 
