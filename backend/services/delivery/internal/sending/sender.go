@@ -24,11 +24,17 @@ import (
 )
 
 const (
-	// slotInterval allows 100 messages per second and channel.
-	slotInterval = 10 * time.Millisecond
-	// slotTolerance is how late a slot may still be used. Together with the
-	// interval it limits how many messages can bunch up.
+	// maxPerSecond is how many messages of a channel may reach the provider in
+	// any second, from all replicas together.
+	maxPerSecond = 100
+	// slotTolerance is how late a slot may still be used.
 	slotTolerance = 20 * time.Millisecond
+	// networkJitter is how much longer one request may travel than another.
+	networkJitter = 10 * time.Millisecond
+	// slotInterval is the time between two send slots of a channel: 10.3 ms, which
+	// gives about 97 messages per second. With 10 ms, a message that is late by the
+	// tolerance and the jitter would arrive in the same second as the 100 after it.
+	slotInterval = (time.Second + slotTolerance + networkJitter) / maxPerSecond
 
 	claimSize = 10
 	// maxWaiting limits the messages per channel that wait for their slot, so a

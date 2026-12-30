@@ -215,11 +215,11 @@ func TestReplicasShareTheRateLimitAndThePause(t *testing.T) {
 	if len(requests) != users+1 {
 		t.Fatalf("%d requests, want %d", len(requests), users+1)
 	}
-	// 30 slots take 300 ms. A slot is used up to 20 ms late, plus some time for a
-	// busy machine.
-	for i := 30; i < len(requests); i++ {
-		if took := requests[i].at.Sub(requests[i-30].at); took < 250*time.Millisecond {
-			t.Fatalf("requests %d to %d took %s, want about 300ms", i-29, i+1, took)
+	const slots = 30
+	const least = slots*slotInterval - slotTolerance - 30*time.Millisecond // for a busy machine
+	for i := slots; i < len(requests); i++ {
+		if took := requests[i].at.Sub(requests[i-slots].at); took < least {
+			t.Fatalf("requests %d to %d took %s, want at least %s", i-slots+1, i+1, took, least)
 		}
 	}
 	for i, r := range requests {
