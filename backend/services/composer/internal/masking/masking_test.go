@@ -3,6 +3,8 @@ package masking
 import (
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func TestMask(t *testing.T) {
@@ -90,14 +92,15 @@ func TestParseLira(t *testing.T) {
 		"5 bin TL": 5_000_00, "1,5 milyon TL": 1_500_000_00, "10k TL": 10_000_00, "1.234.567 lira": 1_234_567_00, "TL 20": 20_00,
 		"2 500 TL": 2_500_00, "1 234 567,50 TL": 1_234_567_50, "1'500 TL": 1_500_00, "₺1 500": 1_500_00,
 		"2 bin 500 TL": 2_500_00, "3 milyon 500 bin TL": 3_500_000_00, "3 milyon 500 bin 250 TL": 3_500_250_00, "2 BİN 50 TL": 2_050_00,
-		"2 buçuk bin TL": 2_500_00, "2.500,- TL": 2_500_00, "5 yüz bin TL": 500_000_00, "2 bin 5 yüz lira": 2_500_00, "1.5M TL": 1_500_000_00, "2 milyar TL": 2_000_000_000_00,
+		"2 buçuk bin TL": 2_500_00, "2.500,- TL": 2_500_00, "5 yüz bin TL": 500_000_00, "2 bin 5 yüz lira": 2_500_00, "1.5M TL": 1_500_000_00, "1,25 milyon TL": 1_250_000_00, "0,50 TL": 50, "₺500 TL": 500_00, "2 milyar TL": 2_000_000_000_00,
 		"1\u00a0500\u202f000 TL": 1_500_000_00, "５００ Türk Lirası": 500_00, "2\u200b500 TL": 2_500_00,
 	} {
 		if got, err := ParseLira(value); err != nil || got != want {
 			t.Errorf("ParseLira(%q) = %d, %v; want %d", value, got, err, want)
 		}
 	}
-	for _, value := range []string{"100-200 TL", "100 ile 200 TL", "TL", "99999999999 milyar TL", "99999999999999999999 TL", "2 bin 5000 TL", "2 bin yüz TL", "3 bin 2 bin TL"} {
+	for _, value := range []string{"100-200 TL", "100 ile 200 TL", "TL", "99999999999 milyar TL", "99999999999999999999 TL", "₺500-1000",
+		"1.500.50 TL", "1,500,50 TL", "0,500 TL", "1,250 milyon TL", "1500.500 TL", "1.500,500 TL", "1.50,25 TL", "2 bin 5000 TL", "2 bin yüz TL", "3 bin 2 bin TL"} {
 		if got, err := ParseLira(value); err == nil {
 			t.Errorf("ParseLira(%q) = %d, want an error", value, got)
 		}
@@ -160,6 +163,20 @@ func TestMaskOtherSpellings(t *testing.T) {
 		{"ali＠example.com, WWW.Example.com/a" + hidden + "b", "{{email_1}}, {{link_1}}"},
 		{"kampanya—example.com", "kampanya—{{link_1}}"},
 		{"ＹＡＺ２０ koduyla, kod: „bahar“, YAZ–20 kodu", "{{coupon_1}} koduyla, kod: „{{coupon_2}}“, {{coupon_3}} kodu"},
+		// A value inside of a link or code.
+		{"site.com/abonelik?email=ali@example.com", "{{link_1}}"},
+		{"example.com/?next=https://shop.example.com/yaz ve example.com:8080/a", "{{link_1}} ve {{link_2}}"},
+		{`kupon: "www.site.com", kod: 'example.com', kod: "a@example.com", kod: "yaz%20"`, `kupon: "{{coupon_1}}", kod: '{{coupon_2}}', kod: "{{coupon_3}}", kod: "{{coupon_4}}"`},
+		{"ali@example.com/x, 3٪\u0345.co", "{{email_1}}/x, {{discount_1}}{{link_1}}"},
+		// A code or name next to an amount.
+		{"Kod: YAZ20 500 TL indirim", "Kod: {{coupon_1}} {{amount_1}} indirim"},
+		{"YAZ20 ile 500 TL, SAVE20 500 TL off, YAZ20 - 500 TL", "{{coupon_1}} ile {{amount_1}}, {{coupon_2}} {{amount_2}} off, {{coupon_3}} - {{amount_3}}"},
+		{"Kod: BAHAR10 — 250 TL, A101 500 TL, Galaxy S24 500 TL", "Kod: {{coupon_1}} — {{amount_1}}, {{coupon_2}} {{amount_2}}, Galaxy S24 {{amount_3}}"},
+		{"YAZ20 500 $", "{{coupon_1}} {{currency_1}}"},
+		// Ranges.
+		{"%20 - 30 indirim, yüzde 20 - 30 arası, %20 ile 30 arası", "{{discount_1}} indirim, {{discount_2}} arası, {{discount_3}} arası"},
+		{"%20 - 30.08.2026, %20 - 30 Ağustos", "{{discount_1}} - 30.08.2026, {{discount_2}} - 30 Ağustos"},
+		{"₺500-1000 arası, ₺500 - 1.000", "{{amount_1}} arası, {{amount_2}}"},
 		// Not values.
 		{"21.12.2026 14:30, 3 yüzden fazla, 5 kişi", "21.12.2026 14:30, 3 yüzden fazla, 5 kişi"},
 		{"05.12.2026 100 kişi, son 30 gün 2 500 kişi", "05.12.2026 100 kişi, son 30 gün 2 500 kişi"},
@@ -194,9 +211,28 @@ func TestUnclearAmounts(t *testing.T) {
 		"31.12.2026. 500 TL indirim":  "",
 		"1. 50 TL, 500 TL Bingöl":     "",
 		"%20 500 TL 30% ve ₺5 binden": "",
-		"500 TL. 3 gün, 500 TL'm":     "",
-		"500 TL\n3 gün geçerli":       "",
-		"Kabin 500 TL, 500 TL kupon":  "",
+		"1.500.50 TL":                 "1.500.50 TL",
+		"0,500 TL üzeri":              "0,500 TL",
+		"1,250 milyon TL":             "1,250 milyon TL",
+		"₺500 100 kişiye":             "₺500 100",
+		"₺500 100 müşterimize":        "₺500 100",
+		"₺5 bin 500 kişiye":           "₺5 bin 500",
+		"₺1 5000 kişiye":              "₺1 5000",
+		"en az2 500 TL":               "2 500 TL",
+		"EN AZ2 500 TL":               "2 500 TL",
+		"1234" + strings.Repeat(" ", 200) + strings.Repeat("\u200b", 200) + "500 TL": "1234" + strings.Repeat(" ", 200) + "500 TL",
+		"₺1 500 üzeri, ₺1 500, ₺1 500":                                               "",
+		"500 TL 3 gün geçerli":                                                       "",
+		"500 TL 14 Şubat'a kadar":                                                    "",
+		"500 TL 3 taksit, ₺500 2 ay":                                                 "",
+		"500 TL 14.02.2027 100-200 TL":                                               "",
+		"1 Ocak 2027 500 TL":                                                         "",
+		"31.12.2026 500 TL":                                                          "",
+		"Galaxy S24 500 TL":                                                          "",
+		"Kod: YAZ20 500 TL":                                                          "",
+		"500 TL. 3 gün, 500 TL'm":                                                    "",
+		"500 TL\n3 gün geçerli":                                                      "",
+		"Kabin 500 TL, 500 TL kupon":                                                 "",
 	} {
 		if got := strings.Join(Mask(text).UnclearAmounts(), "|"); got != want {
 			t.Errorf("UnclearAmounts(%q) = %q, want %q", text, got, want)
@@ -212,7 +248,7 @@ func TestEqual(t *testing.T) {
 	}{
 		{Discount, "%30", "30 %", true}, {Discount, "%30", "%3", false}, {Discount, "%20-30", "%2030", false},
 		{Amount, "1.500 TL", "₺1500", true}, {Amount, "5 bin TL", "5 TL", false},
-		{Phone, "0532 123 45 67", "+905321234567", true}, {Coupon, "YAZ20", "yaz20", false},
+		{Discount, "%20 ile 30", "%20-30", true}, {Phone, "0532 123 45 67", "+905321234567", true}, {Coupon, "YAZ20", "yaz20", false},
 		{Amount, "2 bin 500 TL", "2.500 Türk Lirası", true}, {Discount, "%20–30", "％20-30", true}, {Phone, "0532 123 45 67", "+90 (532)\u00a0123–45–67", true},
 		{IBAN, "TR33 0006 1005 1978 6457 8413 26", "tr330006100519786457841326", true},
 	}
@@ -221,4 +257,62 @@ func TestEqual(t *testing.T) {
 			t.Errorf("Equal(%q, %q) = %v", test.a, test.b, got)
 		}
 	}
+}
+
+// check returns what is wrong with the masking of a text.
+func check(text string) string {
+	plain := withoutBraces(text)
+	last := 0
+	for _, s := range detect(plain) {
+		if s.start < last || s.end <= s.start || s.end > len(plain) {
+			return "the values overlap"
+		}
+		last = s.end
+	}
+	masked := Mask(text)
+	if Fill(masked.Text, masked.Tokens) != plain {
+		return "the text is not restored"
+	}
+	masked.UnclearAmounts()
+	for _, t := range masked.Tokens {
+		canonical(t.Kind, t.Value)
+	}
+	return ""
+}
+
+func FuzzMask(f *testing.F) {
+	for _, text := range []string{
+		"site.com/abonelik?email=ali@example.com", `kupon: "www.site.com"`, `kod: 'example.com'`, `kod: "a@example.com"`,
+		"example.com/?next=https://shop.example.com/yaz", "3٪\u0345.co", "Kod: YAZ20 500 TL indirim", "₺500 100 kişiye, ₺5 bin 500", "1.500.50 TL",
+		"2\u00a0500 TL — %20–30, yüzde 20 - 30", "+90 (532) 123 45 67 4543 1234 5678 9012 100", "TR33 0006 1005 1978 6457 8413 26",
+		"{{first_name}} {{{{city}} {{%10}} site.com/{{city}}", "\xff5\xf000 TL", "５００ ＴＬ \u200b\r\n 3",
+	} {
+		f.Add(text)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		if problem := check(text); problem != "" {
+			t.Errorf("%s: %q", problem, text)
+		}
+	})
+}
+
+// Long texts of one repeated part are the slowest.
+func FuzzMaskIsFast(f *testing.F) {
+	for _, part := range []string{"₺5 ", "1", "1 ", "5 bin ", "A1", "a.", "kod SMS ", "%20 - 30 ", "0532 ", "TR", "YAZ20 500 TL ", "5 bin 500 TL 3 ", "a@", "www.", "\u200b", "{{city}}", "AB12 "} {
+		f.Add(part)
+	}
+	f.Fuzz(func(t *testing.T, part string) {
+		if part == "" {
+			return
+		}
+		text := strings.Repeat(part, 4000/utf8.RuneCountInString(part)+1)
+		start := time.Now()
+		if problem := check(text); problem != "" {
+			t.Errorf("%s: %q repeated", problem, part)
+		}
+		// Usually far below; the race detector makes it much slower.
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("%q repeated took %s", part, took)
+		}
+	})
 }
