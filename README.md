@@ -208,10 +208,10 @@ composer -> delivery -> tracking        (events over RabbitMQ)
 
 ## Drafts
 
-- **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID and card numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
+- **Masking.** Discounts, prices, coupon codes, phone numbers, email addresses, links, national ID, card and bank account (IBAN) numbers are replaced by tokens such as `{{discount_1}}` before a call. Claude learns only their type and length. The values stay in `composer`'s database and are filled back in afterwards.
 - **Two calls.** The first returns the audience as JSON, never SQL. The backend checks it and builds a parameterized query. The second writes the texts, which are streamed as a draft and checked again when they are complete. A follow-up message is one call that can change only the texts.
 - **Checks.** An answer is rejected if, for example, it leaves out a discount, attaches a suffix to a value, invents a number or link, is too long, or does not say clearly who gets the campaign.
-- **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without a period (the marketer is told to add one), an unsupported condition, an amount in another currency (found before Claude is called; only Turkish lira is supported), or no campaign at all.
+- **Problems.** Some briefs stop at once, without a retry: no audience, a cart or purchase condition without an exact period (the marketer is told to add one), a number of purchases or a total without "at least", "exactly" or another comparison, an audience amount without a currency, an unsupported condition, an amount in another currency (found before Claude is called; only Turkish lira is supported), an amount with another number directly next to it, such as "1234 500 TL" (also found before the call), or no campaign at all.
 - **Retries.** An invalid answer or an API that cannot be reached gets up to 5 retries, after 1 s, 10 s, 1 min, 5 min and 10 min, or later if the API asks for it. The audience and the texts each have their own 5 retries. A refusal or a rejected request, such as a wrong key, is shown at once.
 - **Workers.** Every `composer` replica works on up to 4 drafts at a time. The state is in PostgreSQL. A lease of 30 s, renewed while the call runs, gives each draft to one worker, and an answer is saved only by the worker that holds the lease. If a worker crashes, another one starts again when the lease ends, and that counts as a failed attempt.
 - **Live updates.** Changes reach the event streams of all replicas through PostgreSQL `LISTEN`/`NOTIFY`.
@@ -317,13 +317,19 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - The audience is counted again at the approval. It can differ from the number the marketer saw in the draft, and the approval does not ask again.
 - An approval that takes longer than 12 s fails. With 100,000 users it took up to 5.4 s, but longer texts, more users or a slower machine can exceed the limit.
 - The drafts have not been tried with the real Claude API yet, only with the mock LLM and a simulated API.
-- The mock LLM knows only common phrases and 14 cities. It can misread other briefs.
-- Values are found by rules. Person names, unusual coupon codes and amounts written in words can be missed; they then reach Claude and are not checked.
+- The mock LLM knows only common phrases and 14 cities. It names another city as unsupported if it can recognize it as one: next to a known city, after "in" or "from", or with a suffix such as "'teki". It can misread other briefs.
+- Values are found by rules. These can be missed; they then reach Claude and are not checked:
+  - person names, postal addresses, coupon codes in lower case without quotes
+  - amounts and percentages in words ("beş yüz TL", "yüzde otuz"), amounts in kuruş, and "500 (beş yüz) TL"
+  - one end of a range in words ("%20 ile 30 arası", "between 100 and 200 TL")
+  - phone numbers without an area code, card and ID numbers in an unusual grouping, foreign IBANs with a wrong check digit
+  - email addresses such as "ali [at] example.com", links with an uncommon ending and without `https://` or `www.`
+- Spaces can group thousands, so "ilk 100 500 TL" is read as 100,500 TL. The marketer sees the amount in the audience before approving.
 - The checks cannot find two swapped values, a number from the brief used with another meaning, an offer or a number written in words, or an audience condition that Claude does not report. The marketer has to review the audience and the texts. In a follow-up, Claude itself decides which values stay; a lost value is shown as a warning.
 - Some prompt injection may get into a draft. Claude has no access to the database or to sending.
 - Briefs, messages and masked values are stored unencrypted.
-- The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. A month counts as 30 days and a year as 365.
-- A number of purchases or a total within a period is not supported, and neither is a number without a comparison, such as "customers with 3 purchases".
+- The backend checks that the period of a condition is quoted from the brief, but not that the number of days fits the quote. "Last month" and similar periods without a number stop the brief. "Last one month" counts as 30 days and "last one year" as 365. "Never bought" and "bought before" mean no purchase and at least one purchase, ever. "Never" and "hiç" mean this also next to a period for another action; with a period of their own ("son 30 günde hiç alışveriş yapmayanlar") they mean that period.
+- A number of purchases or a total within a period is not supported.
 - The numbers and length checks of a draft are from when it was written or edited, and can be out of date until the approval checks them again.
 - If a worker loses its lease because the database was unreachable, the same call can be made twice. Only one answer is saved.
 - A consent withdrawal takes effect in `delivery` only when its event arrives. It comes too late if that is after the last check before a send, or while the send is in progress.
@@ -339,7 +345,7 @@ The metrics "of this replica" start at 0 when it restarts. Add up the replicas f
 - `tracking` can run several replicas, but `docker-compose.yml` gives it a fixed host port, so `--scale tracking=2` fails.
 - Published outbox rows are not deleted, and neither are the rows of finished messages in `delivery` and `tracking`. The outbox of `composer` and the messages in `delivery` therefore keep names, phone numbers, email addresses and texts, unencrypted.
 - The seeded history is dated relative to the first seed run and does not move. Conditions on "the last 30 days" of cart additions or purchases match fewer users after a few days and none after about 30. `docker compose down -v` resets this, but deletes all data.
-- Amounts are in Turkish lira only. The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without any currency is read as lira.
+- Amounts are in Turkish lira only. The common names and symbols of other currencies are recognized before Claude is called; others, such as "50 CAD", depend on Claude reporting them. An amount in an audience condition without a currency stops the brief. An amount in the offer without one ("900 off") is not masked, not required in the messages and not checked when it is missing.
 - PostgreSQL is a single container. If it goes down, all three services are affected.
 - The app has no login, so the published ports are bound to 127.0.0.1 only.
 - `/metrics` and `/health` have no `Host` check, so a malicious website could read them through DNS rebinding. They contain only totals and the state of the service.

@@ -2,6 +2,7 @@ package drafting
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -34,7 +35,10 @@ type segmentAnswer struct {
 	} `json:"conditions"`
 	UnsupportedConditions   []string `json:"unsupported_conditions"`
 	ConditionsWithoutPeriod []string `json:"conditions_without_period"`
-	Tokens                  []struct {
+	// Counts and amounts for which the brief does not say "at least", "exactly" and so on.
+	ConditionsWithoutComparison []string `json:"conditions_without_comparison"`
+	ConditionsWithoutCurrency   []string `json:"conditions_without_currency"`
+	Tokens                      []struct {
 		Token string       `json:"token"`
 		Role  masking.Role `json:"role"`
 	} `json:"tokens"`
@@ -43,7 +47,7 @@ type segmentAnswer struct {
 // ReadAudience asks who should get the campaign. It returns a *Problem if the
 // brief cannot be used, and an *llm.Error if there is no valid answer.
 func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) (Audience, error) {
-	if err := checkCurrency(brief.Tokens); err != nil {
+	if err := checkAmounts(brief); err != nil {
 		return Audience{}, err
 	}
 	tokens := []tokenInput{}
@@ -70,7 +74,8 @@ func ReadAudience(ctx context.Context, client llm.Client, brief masking.Masked) 
 func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error) {
 	result := Audience{Tokens: slices.Clone(brief.Tokens)}
 	// A report that is missing must not look like one that is empty.
-	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil {
+	if answer.IgnoredParts == nil || answer.UnsupportedConditions == nil || answer.ConditionsWithoutPeriod == nil ||
+		answer.ConditionsWithoutComparison == nil || answer.ConditionsWithoutCurrency == nil {
 		return result, llm.InvalidAnswer("The answer did not have the required form.")
 	}
 	var err error
@@ -95,19 +100,25 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 	if err != nil {
 		return result, err
 	}
-	switch {
-	case len(unsupported) > 0:
-		problem := unsupportedConditions(unsupported)
-		if len(withoutPeriod) > 0 {
-			problem.Message += " A period is also missing for: " + strings.Join(withoutPeriod, "; ") + "."
+	withoutComparison, err := quotes(answer.ConditionsWithoutComparison, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	withoutCurrency, err := quotes(answer.ConditionsWithoutCurrency, brief.Tokens)
+	if err != nil {
+		return result, err
+	}
+	for _, c := range answer.Conditions {
+		if vaguePeriod.MatchString(strings.TrimSpace(c.Period)) && isQuoteOf(c.Period, brief.Text) {
+			withoutPeriod = append(withoutPeriod, c.Period)
 		}
+		// An amount with a currency is a token, so this one has none, whatever the model says.
+		if c.Type == audience.TotalSpend && isNumberIn(c.Amount, brief.Text) {
+			withoutCurrency = append(withoutCurrency, c.Amount)
+		}
+	}
+	if problem := audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency); problem != nil {
 		return result, problem
-	case len(withoutPeriod) > 0:
-		return result, &Problem{
-			Kind:       MissingPeriod,
-			Message:    `The brief does not say for which period. Add one to it, for example "in the last 30 days".`,
-			Conditions: withoutPeriod,
-		}
 	}
 
 	// The model has to say what no conditions means. It never means everyone by itself.
@@ -134,19 +145,17 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 				return result, llm.InvalidAnswer("The answer used a period that is not in the brief.")
 			}
 		case audience.TotalSpend:
-			amount := c.Amount
-			if token := findToken(result.Tokens, c.Amount); token != nil {
-				if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
-					return result, llm.InvalidAnswer("The answer used a value of the offer in the audience.")
-				}
-				used[token.Name] = true
-				amount = token.Value
-			} else if !isNumberIn(amount, brief.Text) {
+			token := findToken(result.Tokens, c.Amount)
+			if token == nil {
 				return result, llm.InvalidAnswer("The answer used an amount that is not in the brief.")
 			}
-			minor, err := masking.ParseLira(amount)
+			if token.Role != masking.RoleAudience || token.Kind != masking.Amount {
+				return result, llm.InvalidAnswer("The answer used a value of the offer in the audience.")
+			}
+			used[token.Name] = true
+			minor, err := masking.ParseLira(token.Value)
 			if err != nil {
-				return result, unsupportedConditions([]string{amount})
+				return result, unsupportedConditions([]string{token.Value})
 			}
 			condition.AmountMinor = &minor
 		}
@@ -157,10 +166,60 @@ func checkAudience(answer segmentAnswer, brief masking.Masked) (Audience, error)
 			return result, llm.InvalidAnswer("The answer left an amount out of the audience.")
 		}
 	}
+	if misreadNever(result.Rule, brief.Text) {
+		return result, llm.InvalidAnswer(`The answer gave "never bought" a period that the brief gives for something else.`)
+	}
 	if result.Rule.Validate() != nil {
 		return result, llm.InvalidAnswer("The answer had an audience that is not valid.")
 	}
 	return result, nil
+}
+
+// misreadNever reports whether "never bought" became "not bought in the last X days".
+func misreadNever(rule audience.Rule, brief string) bool {
+	has := func(matches func(audience.Condition) bool) bool { return slices.ContainsFunc(rule.Conditions, matches) }
+	return audience.NeverBought(masking.Plain(brief)) &&
+		has(func(c audience.Condition) bool { return c.Type == audience.NotPurchased }) &&
+		!has(func(c audience.Condition) bool {
+			return c.Type == audience.PurchaseCount && c.Comparison == audience.Exactly && c.Count != nil && *c.Count == 0
+		})
+}
+
+// audienceProblem is about everything that keeps the audience from being
+// selected. The first kind that applies names the problem, and the message
+// mentions the others, so that the marketer can fix all of them at once.
+func audienceProblem(unsupported, withoutPeriod, withoutComparison, withoutCurrency []string) *Problem {
+	var result *Problem
+	for _, found := range []struct {
+		problem *Problem
+		also    string
+	}{
+		{unsupportedConditions(unsupported), ""},
+		{&Problem{
+			Kind:       MissingPeriod,
+			Message:    `The brief does not give an exact period. Write one, for example "in the last 30 days".`,
+			Conditions: withoutPeriod,
+		}, "An exact period is also missing for: "},
+		{&Problem{
+			Kind:       MissingComparison,
+			Message:    `The brief gives a number but does not say how to compare it. Write "at least" or "exactly" before it, whichever you mean.`,
+			Conditions: withoutComparison,
+		}, `"At least" or "exactly" is also missing for: `},
+		{&Problem{
+			Kind:       MissingCurrency,
+			Message:    `The brief gives an amount for the audience without a currency. Write it in Turkish lira, for example "500 TL".`,
+			Conditions: withoutCurrency,
+		}, "The currency is also missing for: "},
+	} {
+		switch {
+		case len(found.problem.Conditions) == 0:
+		case result == nil:
+			result = found.problem
+		default:
+			result.Message += " " + found.also + strings.Join(found.problem.Conditions, "; ") + "."
+		}
+	}
+	return result
 }
 
 func unsupportedConditions(conditions []string) *Problem {
@@ -190,20 +249,30 @@ func assignRoles(answer segmentAnswer, tokens []masking.Token) error {
 			return llm.InvalidAnswer("The answer did not say what every value in the brief is for.")
 		}
 		// These never belong in a message, whatever the model says.
-		if tokens[i].Kind == masking.NationalID || tokens[i].Kind == masking.Card {
+		if tokens[i].Kind.Identifies() {
 			tokens[i].Role = masking.RoleIgnored
+			continue
+		}
+		// The marketer sees the ignored parts, so an offer cannot disappear unnoticed.
+		inIgnoredPart := func(part string) bool { return strings.Contains(part, tokens[i].Placeholder()) }
+		if tokens[i].Role == masking.RoleIgnored && !slices.ContainsFunc(answer.IgnoredParts, inIgnoredPart) {
+			return llm.InvalidAnswer("The answer ignored a value of the brief without saying so.")
 		}
 	}
 	return nil
 }
 
-// isQuoteOf ignores case and spacing.
+// vaguePeriod matches periods without a number, such as "last month" and "geçen
+// ay". They can mean a calendar month or 30 days.
+var vaguePeriod = regexp.MustCompile(`(?i)^(?:in |during |within )?(?:the )?(?:last|past|previous|this|son|ge[çc]en|geçtiğimiz|önceki|bu)\s+(?:week|month|year|hafta|ay|y[ıi]l)\p{L}*$`)
+
+// isQuoteOf ignores case, spacing and special characters.
 func isQuoteOf(quote, text string) bool {
-	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	normal := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(masking.Plain(s)), " ")) }
 	return normal(quote) != "" && strings.Contains(normal(text), normal(quote))
 }
 
 // isNumberIn reports whether a value is only a number, and one of the text.
 func isNumberIn(value, text string) bool {
-	return value != "" && strings.Trim(value, "0123456789.,") == "" && slices.Contains(numbers.FindAllString(text, -1), value)
+	return value != "" && strings.Trim(value, "0123456789.,") == "" && slices.Contains(numbers.FindAllString(masking.Plain(text), -1), value)
 }

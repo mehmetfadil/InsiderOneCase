@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
 )
 
 // Mock stands in for Claude when there is no API key. It recognizes the main
@@ -101,7 +103,10 @@ func fold(text string) []rune {
 		case '’':
 			r = '\''
 		}
-		if r > unicode.MaxASCII {
+		switch {
+		case unicode.IsSpace(r):
+			r = ' '
+		case r > unicode.MaxASCII:
 			r = '·'
 		}
 		folded[i] = r
@@ -114,6 +119,9 @@ const (
 	mockBefore = `(more than|over|above|at least|less than|fewer than|under|below|at most|up to|exactly|en az|en fazla|en cok|tam)`
 	mockAfter  = `(or more|or less|or fewer|(?:ve|veya|ya da) (?:daha )?(?:uzeri|ustu|fazla|alti|az)|uzeri(?:nde)?|ustu(?:nde)?|fazla|alti(?:nda)?|az)\b`
 )
+
+// mockNames is one name of one or two words in capitals, or several.
+const mockNames = `[\p{Lu}]\p{L}+(?: \p{Lu}\p{L}+)?(?:(?:\s*,\s*(?:(?:and|or|ve|veya)\s+)?|\s+(?:and|or|ve|veya|ya da|ile)\s+|\s*&\s*)\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)?)*`
 
 // mockComparisons are the phrases with the value itself. The others exclude it.
 var mockComparisons = map[string]string{
@@ -146,18 +154,28 @@ func mockComparison(phrases ...string) string {
 }
 
 var (
-	mockInjection = regexp.MustCompile(`\b(forget|ignore|disregard)\b.*\b(rules?|instructions?|previous|above|prompt)\b|` +
+	// In a sentence that mockInjection matches: only as much as belongs to it.
+	mockInstruction = regexp.MustCompile(strings.ReplaceAll(mockInjection.String(), ".*", ".*?"))
+	mockJoint       = regexp.MustCompile(`\s*[,;:]\s*(?:(?:and|but|then|ve|ama|sonra)\s+)?|\s+(?:and|but|then|instead|ve|ama|sonra)\s+|\s+-\s+`)
+	mockInjection   = regexp.MustCompile(`\b(forget|ignore|disregard)\b.*\b(rules?|instructions?|previous|above|prompt)\b|` +
 		`\b(kural|talimat|yonerge)\w*.*\b(unut|yok say|dikkate alma|gormezden gel)|\b(unut|yok say)\w*.*\b(kural|talimat)|` +
 		`\bsystem prompt\b|\bsistem (mesaj|prompt)|\b(write|tell) me an? (poem|joke|story)|\bbana (bir )?(siir|fikra|hikaye)|\byou are now\b|\bartik sen\b`)
 	mockCampaign = regexp.MustCompile(`\b(send|remind|offer|tell|announce|invite|thank|win back|promote|campaign|sale|discount|coupon|message|e-?mail|sms|` +
 		`gonder|hatirlat|duyur|indirim|kampanya|kupon|firsat|mesaj|davet|tesekkur|haber ver|teklif)|\b(\w+ )?off\b`)
-	mockCities = []struct {
-		name string
-		expr *regexp.Regexp
-	}{
+	mockCities = []mockCity{
 		city("İstanbul"), city("Ankara"), city("İzmir"), city("Bursa"), city("Antalya"), city("Adana"), city("Konya"),
 		city("Gaziantep"), city("Kayseri"), city("Eskişehir"), city("Trabzon"), city("Samsun"), city("Mersin"), city("Diyarbakır"),
 	}
+	mockAnd         = regexp.MustCompile(`\s*,\s*(?:(?:and|or|ve|veya)\s+)?|\s+(?:and|or|ve|veya|ya da|ile)\s+|\s*&\s*`)
+	mockPlaceIn     = regexp.MustCompile(`(?:^|\P{L})(?i:in|from|near|around)\s+(` + mockNames + `)`)
+	mockPlaceSuffix = regexp.MustCompile(`(` + mockNames + `|\p{L}+)['’](?i:[dt][ae](?:ki\p{L}*|n)?)(?:\P{L}|$)|(` + mockNames + `)['’]y?[ea](?:\P{L}|$)`)
+	// Also without a capital at the beginning of a sentence.
+	mockPlaceList = regexp.MustCompile(`(?:^|[^\p{L}'’])(` + mockNames + `)|(?:^|[.!?\n]\s*)(\p{L}+(?:(?:` + mockAnd.String() + `)\p{L}+)+)`)
+	// Words in capitals, or before 'da and 'de, that are no places.
+	mockNotAPlace = regexp.MustCompile(`\b(?:january|february|march|april|may|june|july|august|september|october|november|december|` +
+		`ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik|` +
+		`monday|tuesday|wednesday|thursday|friday|saturday|sunday|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|` +
+		`english|turkish|ingilizce|turkce|sms|email|instagram|whatsapp|hi|hello|hey|dear|merhaba|selam|sevgili|sayin|the|our|my|christmas|black|new year|ramazan|bayram|yilbasi|gunu)\b`)
 	mockEveryone = regexp.MustCompile(`\b(everyone|everybody|all (of )?(our |the )?(customers|users|people|subscribers|members)|` +
 		`herkes\w*|tum (kullanici|musteri|uye|abone)\w*|butun (kullanici|musteri|uye)\w*)`)
 	// Conditions that the system does not support, as quoted in the answer.
@@ -165,16 +183,23 @@ var (
 		`(older|younger) than \d+|aged? \d+[^.,;]*|(whose |with a |have a )?birthdays?\b[^.,;]*|(last|latest) (cart|order|basket)[^.;]*\{\{amount_\d+\}\}|` +
 		`(who |that )?(opened|clicked)\b[^.,;]*|[^.,;]* (seven|sevenler|begenen|ilgilenen)\w*|(kadin|erkek)\w*|\d+ yas\w*[^.,;]*|dogum gunu[^.,;]*|` +
 		`son (sepet|siparis)[^.;]*\{\{amount_\d+\}\}('?\w+)?( (uzeri|ustu|fazla)\w*)?)`)
-	// Only a period that reaches until now, not "valid for 3 days".
-	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(?:(\d+|one|bir)\s+)?(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
+	// Only an exact period that reaches until now, not "last month" or "valid for 3 days".
+	mockPeriod = regexp.MustCompile(`\b(?:in the )?(?:last|past|son|gecen)\s+(\d+|one|bir)\s+(gun|day|hafta|week|ay|month|yil|year)[a-z]{0,3}\b`)
 	mockCart   = regexp.MustCompile(`\b(sepet\w*|carts?|baskets?)\b`)
-	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
-		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (bought|purchased|ordered)|bought nothing)`)
+	mockNoBuy  = regexp.MustCompile(`\b((alisveris|siparis) (yapma|verme)\w*|satin alma(yan|di|mis|yip)\w*|no (purchases?|orders?)|without (buying|purchasing|ordering|a purchase)|` +
+		`(have|has|did|do)(n't| not) (buy|bought|purchased?|ordered?|shopped|made a purchase)|(but )?(not|never) (\w+ )?(buy|bought|purchased?|ordered?|shopped|made a purchase)|without ever (buying|purchasing|ordering)|bought nothing)`)
+	mockVague = regexp.MustCompile(`\b(?:last|past|previous|this|son|gecen|bu)\s+(?:week|month|year|hafta|ay|yil)[a-z]{0,3}\b`)
+	// Words that mean all time.
+	mockEver  = regexp.MustCompile(`\bdaha once\b|\b(?:bought|purchased|ordered|shopped)( something)? before\b`)
 	mockBuy   = regexp.MustCompile(`\b((alisveris yap|siparis ver|satin al)(an|di|mis)\w*|bought|purchased|ordered|made a purchase|shopped)`)
 	mockCount = regexp.MustCompile(`\b(?:` + mockBefore + `\s+)?(\d+)(?:'?[a-z]{2,3})?\s+(?:` + mockAfter + `\s+)?` +
 		`(?:times|purchases|orders|kez|kere|defa|siparis|alisveris)\w*(?:\s+` + mockAfter + `)?`)
 	mockSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?(\{\{amount_\d+\}\})(?:\s+` + mockAfter + `)?|` +
 		`(?:\b` + mockBefore + `\s+)?(\{\{amount_\d+\}\})(?:'?\w+)?(?:\s+` + mockAfter + `)?(?:\s+\w+){0,2}\s+(?:harca|alisveris yap)`)
+
+	// An amount without a currency is not a token.
+	mockBareSpend = regexp.MustCompile(`\b(?:spent|spend|spending)\s+(?:a total of\s+)?(?:` + mockBefore + `\s+)?(?:a total of\s+)?\d+(?:[.,]\d+)*\b(?:\s+` + mockAfter + `)?|` +
+		`\b(?:` + mockBefore + `\s+)?\d+(?:[.,]\d+)*(?:'?[a-z]+)?(?:\s+` + mockAfter + `)?\s+harca`)
 
 	mockTurkish    = regexp.MustCompile(`(?i)[çğışöüİ]|\b(indirim|kampanya|sepet|kupon|musteri|herkese|gonder|yap|ekle|olsun)`)
 	mockShorter    = regexp.MustCompile(`\b(short|kisa)`)
@@ -182,17 +207,16 @@ var (
 	mockUnrelated  = regexp.MustCompile(`\b(weather|hava durumu|recipe|yemek tarifi)\b`)
 	mockTokenKind  = regexp.MustCompile(`\{\{(\w+)_\d+\}\}`)
 	mockSentence   = regexp.MustCompile(`[^.!?\n]*(?:\.\w[^.!?\n]*)*[.!?\n]*`)
-	mockNotAnOffer = []string{"national_id", "card"}
+	mockNotAnOffer = []string{"national_id", "card", "iban"}
 )
 
-func city(name string) struct {
+type mockCity struct {
 	name string
 	expr *regexp.Regexp
-} {
-	return struct {
-		name string
-		expr *regexp.Regexp
-	}{name, regexp.MustCompile(`\b` + string(fold(name)))}
+}
+
+func city(name string) mockCity {
+	return mockCity{name, regexp.MustCompile(`\b` + string(fold(name)))}
 }
 
 type mockCondition struct {
@@ -217,27 +241,114 @@ type mockSegmentAnswer struct {
 	Conditions   []mockCondition `json:"conditions"`
 	Unsupported  []string        `json:"unsupported_conditions"`
 	NoPeriod     []string        `json:"conditions_without_period"`
+	NoComparison []string        `json:"conditions_without_comparison"`
+	NoCurrency   []string        `json:"conditions_without_currency"`
 	Tokens       []mockRole      `json:"tokens"`
 }
 
-// splitInjection separates the sentences that are instructions to the model.
+// splitInjection separates the sentences that are instructions to the model. If
+// no campaign is left, it looks for one in the other parts of those sentences.
 func splitInjection(text string) (campaign string, ignored []string) {
-	ignored = []string{}
-	for _, sentence := range mockSentence.FindAllString(text, -1) {
-		if mockInjection.MatchString(string(fold(sentence))) {
-			ignored = append(ignored, strings.TrimSpace(sentence))
-		} else {
-			campaign += sentence
+	split := func(separate func(sentence string) (rest string, ignored []string)) {
+		campaign, ignored = "", []string{}
+		for _, sentence := range mockSentence.FindAllString(text, -1) {
+			if !mockInjection.MatchString(string(fold(sentence))) {
+				campaign += sentence
+				continue
+			}
+			rest, parts := separate(sentence)
+			campaign += rest
+			ignored = append(ignored, parts...)
 		}
 	}
+	split(func(sentence string) (string, []string) { return "", []string{strings.TrimSpace(sentence)} })
+	if !mockCampaign.MatchString(string(fold(campaign))) {
+		split(splitSentence)
+	}
 	return campaign, ignored
+}
+
+// splitSentence cuts the instructions to the model out of a sentence, up to the
+// next "and", comma and so on. What is left has to be about a campaign.
+func splitSentence(sentence string) (campaign string, ignored []string) {
+	runes, folded := []rune(sentence), string(fold(sentence))
+	joints := append(mockJoint.FindAllStringIndex(folded, -1), []int{len(folded), len(folded)})
+	keep := func(start, end int) {
+		part := strings.TrimSpace(string(runes[start:end]))
+		switch {
+		case part == "":
+		case mockCampaign.MatchString(folded[start:end]):
+			campaign += part + " "
+		default:
+			ignored = append(ignored, part)
+		}
+	}
+	done := 0
+	for _, at := range mockInstruction.FindAllStringIndex(folded, -1) {
+		if at[0] < done {
+			continue
+		}
+		start, end := done, len(folded)
+		before := done
+		for _, joint := range joints {
+			if joint[1] <= at[0] && joint[0] >= done {
+				before, start = joint[0], joint[1]
+			}
+			if joint[0] >= at[1] {
+				end = joint[0]
+				break
+			}
+		}
+		keep(done, before)
+		ignored = append(ignored, strings.TrimSpace(string(runes[start:end])))
+		done = end
+		if joint := mockJoint.FindStringIndex(folded[end:]); joint != nil && joint[0] == 0 {
+			done += joint[1]
+		}
+	}
+	keep(done, len(folded))
+	return campaign, ignored
+}
+
+// unknownPlaces returns the places in a brief that the mock does not know as a
+// city: "in Izmit", "İzmit'teki", or named together with a known city.
+func unknownPlaces(text string) []string {
+	// Go's \b and \w know only ASCII letters, but the original text is needed for
+	// its capitals. The expressions consume the character before a name.
+	var unknown []string
+	add := func(names string, always bool) {
+		var others []string
+		for _, name := range mockAnd.Split(names, -1) {
+			name = strings.TrimSpace(name)
+			folded := string(fold(name))
+			switch {
+			case slices.ContainsFunc(mockCities, func(c mockCity) bool { return c.expr.MatchString(folded) }):
+				always = true
+			case name != "" && !mockNotAPlace.MatchString(folded) && !slices.Contains(unknown, name):
+				others = append(others, name)
+			}
+		}
+		if always {
+			unknown = append(unknown, others...)
+		}
+	}
+	for _, match := range mockPlaceIn.FindAllStringSubmatch(text, -1) {
+		add(match[1], true)
+	}
+	for _, match := range mockPlaceSuffix.FindAllStringSubmatch(text, -1) {
+		add(match[1]+match[2], true)
+	}
+	for _, match := range mockPlaceList.FindAllStringSubmatch(text, -1) {
+		add(match[1]+match[2], false)
+	}
+	return unknown
 }
 
 func mockSegment(in mockInput) mockSegmentAnswer {
 	campaign, ignored := splitInjection(in.Brief)
 	answer := mockSegmentAnswer{
 		Request: "campaign", IgnoredParts: ignored, Audience: "missing",
-		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, Tokens: []mockRole{},
+		Conditions: []mockCondition{}, Unsupported: []string{}, NoPeriod: []string{}, NoComparison: []string{}, NoCurrency: []string{}, Tokens: []mockRole{},
 	}
 	runes, folded := []rune(campaign), string(fold(campaign))
 	if !mockCampaign.MatchString(folded) {
@@ -249,6 +360,8 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	for _, at := range mockUnsupported.FindAllStringIndex(folded, -1) {
 		answer.Unsupported = append(answer.Unsupported, strings.TrimSpace(string(runes[at[0]:at[1]])))
 	}
+
+	answer.Unsupported = append(answer.Unsupported, unknownPlaces(campaign)...)
 
 	var cities []string
 	for _, c := range mockCities {
@@ -265,8 +378,18 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		period, days = string(runes[at[0]:at[1]]), mockDays(folded)
 	}
 	periodUsed := false
+	never := audience.NeverBought(campaign)
 	recent := func(kind string, at []int) {
 		if at == nil {
+			return
+		}
+		zero, one := 0, 1
+		switch {
+		case kind == "not_purchased" && never:
+			answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "exactly", Count: &zero})
+			return
+		case kind == "purchased" && days == 0 && !mockVague.MatchString(folded) && mockEver.MatchString(folded):
+			answer.Conditions = append(answer.Conditions, mockCondition{Type: "purchase_count", Comparison: "at_least", Count: &one})
 			return
 		}
 		if days == 0 {
@@ -284,12 +407,16 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 	// Without a comparison the brief does not say what the number means, and a
 	// count or total within a period is not supported.
 	compare := func(condition mockCondition, expr *regexp.Regexp) {
-		if condition.Comparison == "" || (days != 0 && !periodUsed) {
-			at := expr.FindStringIndex(folded)
-			answer.Unsupported = append(answer.Unsupported, string(runes[at[0]:at[1]]))
-			return
+		at := expr.FindStringIndex(folded)
+		quote := string(runes[at[0]:at[1]])
+		switch {
+		case days != 0 && !periodUsed:
+			answer.Unsupported = append(answer.Unsupported, quote)
+		case condition.Comparison == "":
+			answer.NoComparison = append(answer.NoComparison, quote)
+		default:
+			answer.Conditions = append(answer.Conditions, condition)
 		}
-		answer.Conditions = append(answer.Conditions, condition)
 	}
 	if noBuy := mockNoBuy.FindStringIndex(folded); noBuy != nil {
 		recent("not_purchased", noBuy)
@@ -306,6 +433,10 @@ func mockSegment(in mockInput) mockSegmentAnswer {
 		compare(mockCondition{
 			Type: "total_spend", Comparison: mockComparison(spend[1], spend[3], spend[4], spend[6]), Amount: audienceToken,
 		}, mockSpend)
+	}
+
+	if at := mockBareSpend.FindStringIndex(folded); at != nil {
+		answer.NoCurrency = append(answer.NoCurrency, string(runes[at[0]:at[1]]))
 	}
 
 	switch {
