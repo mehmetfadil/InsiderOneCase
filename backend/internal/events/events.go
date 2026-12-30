@@ -80,8 +80,8 @@ func ValidChannel(name string) bool {
 	return name == ChannelSMS || name == ChannelEmail
 }
 
-// DeclareComposerExchange creates the exchange if it does not exist. Both the
-// publisher and the consumers call it, so neither has to start first.
-func DeclareComposerExchange(ch *amqp.Channel) error {
-	return ch.ExchangeDeclare(ComposerExchange, amqp.ExchangeDirect, true, false, false, false, nil)
+// DeclareExchange creates an exchange if it does not exist. Both the publisher
+// and the consumers call it, so neither has to start first.
+func DeclareExchange(ch *amqp.Channel, name string) error {
+	return ch.ExchangeDeclare(name, amqp.ExchangeDirect, true, false, false, false, nil)
 }

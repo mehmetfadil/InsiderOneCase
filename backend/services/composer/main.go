@@ -8,12 +8,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/config"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/health"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/migrate"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/service"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/audience"
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/seed"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
@@ -62,7 +63,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
-	broker.Go("outbox publisher", outbox.Publisher(db))
+	broker.Go("outbox publisher", outbox.Publisher(db, events.ComposerExchange))
 
 	mux := http.NewServeMux()
 	health.RegisterLive(mux)

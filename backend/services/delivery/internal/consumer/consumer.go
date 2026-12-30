@@ -69,7 +69,7 @@ func Consume(q Queue, handle func(ctx context.Context, body []byte) error) rabbi
 
 // Declare creates the queue and its dead letter queue if they do not exist.
 func (q Queue) Declare(ch *amqp.Channel) error {
-	if err := events.DeclareComposerExchange(ch); err != nil {
+	if err := events.DeclareExchange(ch, events.ComposerExchange); err != nil {
 		return err
 	}
 	if _, err := ch.QueueDeclare(q.Dead(), true, false, false, false, nil); err != nil {

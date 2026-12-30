@@ -29,11 +29,11 @@ func Add(ctx context.Context, tx pgx.Tx, routingKey string, event any) error {
 	return err
 }
 
-// Publisher publishes saved events at least once. Several can run in parallel,
-// so the order of events is not guaranteed.
-func Publisher(db *pgxpool.Pool) rabbitmq.Worker {
+// Publisher publishes saved events to exchange at least once. Several can run in
+// parallel, so the order of events is not guaranteed.
+func Publisher(db *pgxpool.Pool, exchange string) rabbitmq.Worker {
 	return func(ctx context.Context, ch *amqp.Channel) error {
-		if err := events.DeclareComposerExchange(ch); err != nil {
+		if err := events.DeclareExchange(ch, exchange); err != nil {
 			return err
 		}
 		if err := ch.Confirm(false); err != nil {
@@ -42,7 +42,7 @@ func Publisher(db *pgxpool.Pool) rabbitmq.Worker {
 		returned := ch.NotifyReturn(make(chan amqp.Return, batchSize))
 		closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 		for {
-			published, err := publishBatch(ctx, db, ch, returned)
+			published, err := publishBatch(ctx, db, ch, exchange, returned)
 			if err != nil {
 				return err
 			}
@@ -68,7 +68,7 @@ type savedEvent struct {
 
 // publishBatch marks the events that the broker confirmed. The row locks stay
 // until then, so another instance does not publish the same events meanwhile.
-func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, returned <-chan amqp.Return) (int, error) {
+func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, exchange string, returned <-chan amqp.Return) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
 	defer cancel()
 
@@ -83,7 +83,7 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, retur
 		if err != nil || len(batch) == 0 {
 			return err
 		}
-		ids, err := publish(ctx, ch, batch, returned)
+		ids, err := publish(ctx, ch, exchange, batch, returned)
 		if err != nil {
 			return err
 		}
@@ -98,13 +98,13 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, ch *amqp.Channel, retur
 }
 
 // publish returns the IDs of the events that reached a queue.
-func publish(ctx context.Context, ch *amqp.Channel, batch []savedEvent, returned <-chan amqp.Return) ([]int64, error) {
+func publish(ctx context.Context, ch *amqp.Channel, exchange string, batch []savedEvent, returned <-chan amqp.Return) ([]int64, error) {
 	confirmations := make([]*amqp.DeferredConfirmation, len(batch))
 	for i, event := range batch {
 		var err error
 		// Mandatory: without it the broker confirms, and drops, an event that no
-		// queue is bound for, for example before delivery has started once.
-		confirmations[i], err = ch.PublishWithDeferredConfirm(events.ComposerExchange, event.RoutingKey, true, false, amqp.Publishing{
+		// queue is bound for, for example before the consumer has started once.
+		confirmations[i], err = ch.PublishWithDeferredConfirm(exchange, event.RoutingKey, true, false, amqp.Publishing{
 			ContentType:  "application/json",
 			DeliveryMode: amqp.Persistent,
 			MessageId:    strconv.FormatInt(event.ID, 10),

@@ -11,9 +11,9 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/events"
+	"github.com/mehmetfadil/InsiderOneCase/backend/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/rabbitmq"
 	"github.com/mehmetfadil/InsiderOneCase/backend/internal/testenv"
-	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/internal/outbox"
 	"github.com/mehmetfadil/InsiderOneCase/backend/services/composer/migrations"
 )
 
@@ -44,13 +44,13 @@ func startPublisher(t *testing.T, db *pgxpool.Pool, rabbitMQURL string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(broker.Close)
-	broker.Go("publisher", outbox.Publisher(db))
+	broker.Go("publisher", outbox.Publisher(db, events.ComposerExchange))
 }
 
 func subscribe(t *testing.T, rabbitMQURL, routingKey string) <-chan amqp.Delivery {
 	t.Helper()
 	ch := testenv.Channel(t, rabbitMQURL)
-	if err := events.DeclareComposerExchange(ch); err != nil {
+	if err := events.DeclareExchange(ch, events.ComposerExchange); err != nil {
 		t.Fatal(err)
 	}
 	queue, err := ch.QueueDeclare("", false, true, true, false, nil)
@@ -131,7 +131,7 @@ func TestEventWaitsUntilAQueueExists(t *testing.T) {
 func TestEventRejectedByAFullQueueIsPublishedLater(t *testing.T) {
 	db, rabbitMQURL := testenv.Database(t, migrations.FS), testenv.RabbitMQURL(t)
 	ch := testenv.Channel(t, rabbitMQURL)
-	if err := events.DeclareComposerExchange(ch); err != nil {
+	if err := events.DeclareExchange(ch, events.ComposerExchange); err != nil {
 		t.Fatal(err)
 	}
 	queue, err := ch.QueueDeclare("", false, true, true, false, amqp.Table{
