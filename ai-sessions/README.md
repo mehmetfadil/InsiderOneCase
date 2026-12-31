@@ -33,7 +33,7 @@ Not masked, because they are made up: the seeded users, the sample phone, ID and
 - One session, in which Claude Code checked a downloaded copy of the project and its setup, because its log contains a private access key. It changed no code.
 - The other files in the session folders, such as `tool-results/*.txt` (long command outputs stored separately) and `*.meta.json`. They are not session logs.
 - The memory folder of Claude Code. It is not a session.
-- The end of the main session: the logs stop shortly before the commit that adds them.
+- The end of the main session: the logs stop shortly before the last commit that updates them. They cover every code change; after them, only that commit is merged.
 
 ## Other AI tools
 
